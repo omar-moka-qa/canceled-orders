@@ -2897,8 +2897,14 @@
       const c = drawShiftCanvas(user, day, st);
       window.__shiftUrl = c.toDataURL('image/png'); window.__shiftName = 'shift-report-' + user.replace(/\s+/g, '_') + '-' + day + '.png';
       coModal('<h3 style="margin:0 0 10px;text-align:center;">📸 تقرير نهاية الشيفت</h3><img src="' + window.__shiftUrl + '" style="width:100%;border-radius:12px;display:block;" alt="report">' +
-        '<div class="btn-row" style="margin-top:12px;gap:8px;"><button class="btn" onclick="downloadShift()">⬇️ تنزيل الصورة</button><button class="btn btn-secondary" onclick="coModalClose();doLogout()">🚪 تسجيل الخروج</button></div>' +
+        '<div class="btn-row" style="margin-top:12px;gap:8px;"><button class="btn" onclick="downloadShift()">⬇️ تنزيل الصورة</button><button class="btn btn-secondary" onclick="coModalClose();shiftEnd();doLogout()">🚪 تسجيل الخروج</button></div>' +
         '<div style="text-align:center;margin-top:8px;"><a href="#" onclick="coModalClose();return false;" style="font-size:12px;opacity:.7;">رجوع</a></div>');
+    }
+    function shiftEnd() {
+      try {
+        const c = CRED, s = session; if (!c || !s || s.type !== 'employee') return;
+        fetch(CO_API, { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ op: 'q', u: c.u, h: c.h, ep: c.ep, t: 'audit', a: 'insert', d: { username: s.username, action: '🚪 نهاية شيفت', order_id: todayStr(), details: '' } }) }).catch(() => {});
+      } catch (e) {}
     }
     function downloadShift() { const a = document.createElement('a'); a.href = window.__shiftUrl; a.download = window.__shiftName; document.body.appendChild(a); a.click(); a.remove(); }
 
@@ -3270,7 +3276,7 @@
     }, 5000);
 
     // تحديث الصفحة تلقائي لو نزلت نسخة جديدة (من غير ما يضيع اللي بيتكتب)
-    const BUILD = '2026-11-30-nophone';
+    const BUILD = '2026-11-30-shiftev';
     async function chkUpd() {
       try {
         if (document.querySelector('dialog[open]')) return;
