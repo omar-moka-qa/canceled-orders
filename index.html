@@ -595,7 +595,6 @@
 
   <div id="topSessionBar" class="hidden">
     <span id="topSessionName"></span>
-    <button class="btn btn-secondary" style="padding:6px 14px;font-size:13px;width:auto;" onclick="openPhones()">📱 الأرقام</button>
     <button class="btn btn-secondary" style="padding:6px 14px;font-size:13px;width:auto;" onclick="logoutClick()">🚪 خروج</button>
   </div>
   <div id="coModal" class="hidden" style="position:fixed;inset:0;background:rgba(0,0,0,.65);z-index:9999;display:none;align-items:center;justify-content:center;padding:14px;">
@@ -2869,26 +2868,6 @@
     }
     document.addEventListener('input', ev => { if (ev.target && ev.target.id === 'cancelTime') ev.target.dataset.auto = '0'; });
     window.addEventListener('DOMContentLoaded', buildReasonChips);
-    async function openPhones() {
-      if (!CRED) return;
-      const adm = isAdminSession();
-      coModal('<div style="text-align:center;padding:20px;">⏳</div>');
-      const r = await coCall({ op: 'phone_get', u: CRED.u, h: CRED.h });
-      const rows = (r.ok && r.j.data) || [];
-      const mine = (rows.find(x => x.username === CRED.u) || {}).phone || '';
-      let h = '<h3 style="margin:0 0 10px;">📱 رقم الموبايل</h3><label>رقمي</label><input id="myPhone" type="tel" inputmode="tel" placeholder="مثال: 01012345678" value="' + escapeHtml(mine) + '"><div class="btn-row" style="margin-top:10px;"><button class="btn" onclick="savePhone()">💾 حفظ رقمي</button></div><div id="phoneMsg" style="min-height:20px;margin-top:6px;font-size:13px;"></div>';
-      if (adm) {
-        h += '<h4 style="margin:14px 0 6px;">أرقام كل الأيجنتات</h4><div class="dash-wrap"><table class="dash-t"><thead><tr><th>الأيجنت</th><th>الرقم</th></tr></thead><tbody>' +
-          (employees || []).filter(e => e.role !== 'admin').map(e => { const p = (rows.find(x => x.username === e.username) || {}).phone || ''; return `<tr><td class="nm">${escapeHtml(e.username)}</td><td>${p ? escapeHtml(p) : '<span style="opacity:.55">لسه مدخلش</span>'}</td></tr>`; }).join('') + '</tbody></table></div>';
-      }
-      h += '<div class="btn-row" style="margin-top:12px;"><button class="btn btn-secondary" onclick="coModalClose()">إغلاق</button></div>';
-      coModal(h);
-    }
-    async function savePhone() {
-      const v = document.getElementById('myPhone').value.trim(), m = document.getElementById('phoneMsg');
-      const r = await coCall({ op: 'phone_set', u: CRED.u, h: CRED.h, phone: v });
-      m.textContent = r.ok ? '✅ اتحفظ' : (r.j && r.j.error === 'phone' ? '❌ الرقم غير صحيح (أرقام فقط، من 8 لـ 15 رقم)' : '❌ حصل خطأ، جرّب تاني');
-    }
     function shiftStats(user, day) {
       const rows = getAllOrdersCombined().filter(e => e.createdBy === user && e.orderDate === day);
       return { t: rows.length, tal: rows.filter(e => e.loadedOn === 'طلبات').length, res: rows.filter(e => e.loadedOn === 'المطعم').length };
@@ -3291,7 +3270,7 @@
     }, 5000);
 
     // تحديث الصفحة تلقائي لو نزلت نسخة جديدة (من غير ما يضيع اللي بيتكتب)
-    const BUILD = '2026-11-29-co4';
+    const BUILD = '2026-11-30-nophone';
     async function chkUpd() {
       try {
         if (document.querySelector('dialog[open]')) return;
