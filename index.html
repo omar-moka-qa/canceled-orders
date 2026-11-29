@@ -2870,26 +2870,41 @@
     window.addEventListener('DOMContentLoaded', buildReasonChips);
     function shiftStats(user, day) {
       const rows = getAllOrdersCombined().filter(e => e.createdBy === user && e.orderDate === day);
-      return { t: rows.length, tal: rows.filter(e => e.loadedOn === 'طلبات').length, res: rows.filter(e => e.loadedOn === 'المطعم').length };
+      const bm = {};
+      rows.forEach(e => { const k = e.branch || '—'; const o = bm[k] || (bm[k] = { n: k, t: 0, b: 0, d: 0, tal: 0, res: 0 }); o.t++; if (e.cancelType === 'اتضرب في الفرع') o.b++; if (e.cancelType === 'اتلغى من طلبات مباشرة') o.d++; if (e.loadedOn === 'طلبات') o.tal++; if (e.loadedOn === 'المطعم') o.res++; });
+      return { t: rows.length, tal: rows.filter(e => e.loadedOn === 'طلبات').length, res: rows.filter(e => e.loadedOn === 'المطعم').length, fb: rows.filter(e => e.cancelType === 'اتضرب في الفرع').length, dr: rows.filter(e => e.cancelType === 'اتلغى من طلبات مباشرة').length, br: Object.values(bm).sort((p, q) => q.t - p.t) };
     }
     function drawShiftCanvas(user, day, st) {
-      const c = document.createElement('canvas'); c.width = 900; c.height = 560; const x = c.getContext('2d');
+      const br = st.br || [], rh = 50, th = 90 + rh * Math.max(br.length, 1), H = 520 + th;
+      const c = document.createElement('canvas'); c.width = 900; c.height = H; const x = c.getContext('2d');
       const g = x.createLinearGradient(0, 0, 900, 560); g.addColorStop(0, '#312e81'); g.addColorStop(1, '#4f46e5');
-      x.fillStyle = '#f8fafc'; x.fillRect(0, 0, 900, 560);
+      x.fillStyle = '#f8fafc'; x.fillRect(0, 0, 900, H);
       x.fillStyle = g; x.fillRect(0, 0, 900, 150);
       x.direction = 'rtl'; x.textAlign = 'center'; x.textBaseline = 'middle';
       x.fillStyle = '#fff'; x.font = 'bold 40px Tahoma, Arial, sans-serif'; x.fillText('تقرير الأوردرات الملغية — نهاية الشيفت', 450, 58);
       x.font = '28px Tahoma, Arial, sans-serif'; x.fillText(user + '   |   ' + day, 450, 108);
-      const box = (cx, color, label, n) => {
-        x.fillStyle = color; x.beginPath(); if (x.roundRect) x.roundRect(cx - 190, 200, 380, 220, 24); else x.rect(cx - 190, 200, 380, 220); x.fill();
-        x.fillStyle = '#fff'; x.font = 'bold 110px Tahoma, Arial, sans-serif'; x.fillText(String(n), cx, 290);
-        x.font = 'bold 36px Tahoma, Arial, sans-serif'; x.fillText(label, cx, 385);
+      const box = (cx, color, l1, l2, n) => {
+        x.fillStyle = color; x.beginPath(); if (x.roundRect) x.roundRect(cx - 100, 180, 200, 220, 20); else x.rect(cx - 100, 180, 200, 220); x.fill();
+        x.fillStyle = '#fff'; x.font = 'bold 84px Tahoma, Arial, sans-serif'; x.fillText(String(n), cx, 250);
+        x.font = 'bold 22px Tahoma, Arial, sans-serif'; x.fillText(l1, cx, 328); x.fillText(l2, cx, 360);
       };
-      box(235, '#16a34a', 'محمّل على المطعم', st.res); box(665, '#0ea5e9', 'محمّل على طلبات', st.tal);
+      box(785, '#dc2626', 'اتضرب', 'في الفرع', st.fb || 0); box(560, '#7c3aed', 'اتلغى من طلبات', 'مباشرة', st.dr || 0);
+      box(335, '#0ea5e9', 'محمّل', 'على طلبات', st.tal); box(110, '#16a34a', 'محمّل', 'على المطعم', st.res);
       x.fillStyle = '#334155'; x.font = 'bold 30px Tahoma, Arial, sans-serif';
-      const other = st.t - st.res - st.tal;
-      x.fillText('الإجمالي: ' + st.t + (other > 0 ? '   (غير محدد: ' + other + ')' : ''), 450, 480);
-      x.fillStyle = '#94a3b8'; x.font = '18px Tahoma, Arial, sans-serif'; x.fillText('Made by Mr. Omar Abdelmoniam', 450, 530);
+      x.fillText('الإجمالي: ' + st.t, 450, 440);
+      const top = 480, hh = 74, CX = [750, 610, 490, 370, 245, 110];
+      const heads = [['الفرع', ''], ['إجمالي', 'الملغي'], ['اتضرب', 'في الفرع'], ['اتلغى من', 'طلبات مباشرة'], ['محمّل على', 'طلبات'], ['محمّل على', 'المطعم']];
+      x.fillStyle = '#e0e7ff'; x.fillRect(20, top, 860, hh - 4);
+      x.fillStyle = '#312e81'; x.font = 'bold 19px Tahoma, Arial, sans-serif';
+      heads.forEach((h, i) => { if (h[1]) { x.fillText(h[0], CX[i], top + 24); x.fillText(h[1], CX[i], top + 52); } else x.fillText(h[0], CX[i], top + hh / 2 - 2); });
+      if (!br.length) { x.fillStyle = '#64748b'; x.font = '22px Tahoma, Arial, sans-serif'; x.fillText('لا توجد أوردرات', 450, top + hh + rh / 2 - 2); }
+      br.forEach((r, i) => {
+        const y = top + hh + rh * i;
+        if (i % 2) { x.fillStyle = '#eef2ff'; x.fillRect(20, y, 860, rh - 4); }
+        const cy = y + rh / 2 - 2, v = [r.n, r.t, r.b, r.d || 0, r.tal, r.res || 0], col = ['#0f172a', '#0f172a', '#dc2626', '#7c3aed', '#0369a1', '#15803d'];
+        v.forEach((val, k) => { x.fillStyle = col[k]; x.font = 'bold 24px Tahoma, Arial, sans-serif'; x.fillText(String(val), CX[k], cy); });
+      });
+      x.fillStyle = '#94a3b8'; x.font = '18px Tahoma, Arial, sans-serif'; x.fillText('Made by Mr. Omar Abdelmoniam', 450, H - 28);
       return c;
     }
     function showShiftReport() {
@@ -3276,7 +3291,7 @@
     }, 5000);
 
     // تحديث الصفحة تلقائي لو نزلت نسخة جديدة (من غير ما يضيع اللي بيتكتب)
-    const BUILD = '2026-11-30-shiftev';
+    const BUILD = '2026-11-30-shiftbr';
     async function chkUpd() {
       try {
         if (document.querySelector('dialog[open]')) return;
