@@ -553,6 +553,7 @@
     table.dash-t th { background: #4f46e5; color: #fff; padding: 11px 10px; text-align: center; }
     table.dash-t td { padding: 10px; text-align: center; border-top: 1px solid #e2e8f0; }
     table.dash-t tr:nth-child(even) td { background: #f8fafc; color: #0f172a; }
+    table.dash-t tr.ag-no td { background: #fee2e2 !important; color: #7f1d1d !important; }
     table.dash-t tr.dash-tot td { background: #e0e7ff; color: #1e1b4b; font-weight: 700; }
     table.dash-t .nm { text-align: right; font-weight: 700; }
 
@@ -2675,7 +2676,7 @@
       document.getElementById('agentStatusKpis').innerHTML = kp('#4f46e5', rows.length, 'عدد الأيجنتات') + kp('#16a34a', rows.filter(r => r.online).length, 'متصل دلوقتي') + kp('#0ea5e9', rows.filter(r => r.cnt > 0).length, 'سجّل أوردر النهارده') + kp('#dc2626', rows.filter(r => r.cnt === 0).length, 'مسجلش النهارده');
       if (!rows.length) { box.innerHTML = '<div class="empty-msg">لا يوجد أيجنتات</div>'; return; }
       box.innerHTML = '<table class="dash-t"><thead><tr><th>الأيجنت</th><th>الحالة</th><th>دخل الساعة</th><th>خرج الساعة</th><th>سجّل النهارده؟</th><th>عدد الأوردرات</th><th>آخر تسجيل</th></tr></thead><tbody>' +
-        rows.map(r => `<tr${r.cnt === 0 ? ' style="background:#fee2e2"' : ''}><td class="nm">${escapeHtml(r.n)}</td><td>${r.online ? '🟢 متصل' : (r.lo ? '⚪ خرج' : '—')}</td><td>${r.fi ? hm(r.fi) : '—'}</td><td>${r.lo ? hm(r.lo) : '—'}</td><td>${r.cnt > 0 ? '✅ أيوه' : '<b style="color:#dc2626">⚠️ لأ</b>'}</td><td><b>${r.cnt}</b></td><td>${r.last ? hm(r.last) : '—'}</td></tr>`).join('') + '</tbody></table>';
+        rows.map(r => `<tr${r.cnt === 0 ? ' class="ag-no"' : ''}><td class="nm">${escapeHtml(r.n)}</td><td>${r.online ? '🟢 متصل' : (r.lo ? '⚪ خرج' : '—')}</td><td>${r.fi ? hm(r.fi) : '—'}</td><td>${r.lo ? hm(r.lo) : '—'}</td><td>${r.cnt > 0 ? '✅ أيوه' : '<b style="color:#dc2626">⚠️ لأ</b>'}</td><td><b>${r.cnt}</b></td><td>${r.last ? hm(r.last) : '—'}</td></tr>`).join('') + '</tbody></table>';
     }
     function renderDashboard() {
       if (!isAdminSession()) return;
@@ -3321,7 +3322,7 @@
     }, 5000);
 
     // تحديث الصفحة تلقائي لو نزلت نسخة جديدة (من غير ما يضيع اللي بيتكتب)
-    const BUILD = '2026-11-30-agentstatus';
+    const BUILD = '2026-11-30-agentstatus2';
     async function chkUpd() {
       try {
         if (document.querySelector('dialog[open]')) return;
