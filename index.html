@@ -1306,6 +1306,12 @@
 
   <div id="pageDash" class="hidden">
     <div class="card">
+      <h2>🟢 حالة الأيجنتات النهارده</h2>
+      <div class="btn-row"><button class="btn btn-secondary" onclick="renderAgentStatus()">🔄 تحديث</button></div>
+      <div id="agentStatusKpis" class="dash-kpis"></div>
+      <div id="agentStatusWrap" class="dash-wrap"></div>
+    </div>
+    <div class="card">
       <h2>📊 لوحة الأوردرات الملغية لكل أيجنت</h2>
       <div class="btn-row" style="align-items:flex-end;gap:10px;flex-wrap:wrap;">
         <div style="flex:1;min-width:160px;"><label>الشهر</label><input type="month" id="dashMonth" onchange="renderDashboard()"></div>
@@ -2650,8 +2656,30 @@
       const tot = list.reduce((s, r) => ({ t: s.t + r.t, tal: s.tal + r.tal, res: s.res + r.res, none: s.none + r.none }), { t: 0, tal: 0, res: 0, none: 0 });
       return { month, list, tot };
     }
+    async function renderAgentStatus() {
+      const box = document.getElementById('agentStatusWrap'); if (!box || !isAdminSession()) return;
+      box.innerHTML = '<div class="empty-msg">⏳ جاري التحميل...</div>';
+      const today = todayStr(), start = new Date(); start.setHours(0, 0, 0, 0);
+      let ev = []; try { if (sb) { const r = await sb.from('audit').select('ts,username,action').order('id', { ascending: false }).limit(1000); ev = (r && r.data) || []; } } catch (e) {}
+      const hm = t => { const d = new Date(t); return (!t || isNaN(d)) ? '—' : String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
+      const all = getAllOrdersCombined();
+      const rows = (employees || []).filter(e => e.role !== 'admin').map(e => {
+        const n = e.username, mine = ev.filter(a => a.username === n && new Date(a.ts) >= start);
+        const ins = mine.filter(a => a.action === '🔑 دخول').map(a => new Date(a.ts).getTime()), outs = mine.filter(a => a.action === '🚪 نهاية شيفت').map(a => new Date(a.ts).getTime());
+        const fi = ins.length ? Math.min(...ins) : null, li = ins.length ? Math.max(...ins) : null, lo = outs.length ? Math.max(...outs) : null;
+        const os = all.filter(x => x.createdBy === n && x.orderDate === today);
+        const last = os.map(x => x.createdAt).filter(Boolean).sort().pop();
+        return { n, fi, online: li !== null && (lo === null || li > lo), lo, cnt: os.length, last };
+      }).sort((a, b) => (a.cnt > 0) - (b.cnt > 0) || a.n.localeCompare(b.n, 'ar'));
+      const kp = (c, n, l) => `<div class="dash-kpi" style="background:${c}"><b>${n}</b><span>${l}</span></div>`;
+      document.getElementById('agentStatusKpis').innerHTML = kp('#4f46e5', rows.length, 'عدد الأيجنتات') + kp('#16a34a', rows.filter(r => r.online).length, 'متصل دلوقتي') + kp('#0ea5e9', rows.filter(r => r.cnt > 0).length, 'سجّل أوردر النهارده') + kp('#dc2626', rows.filter(r => r.cnt === 0).length, 'مسجلش النهارده');
+      if (!rows.length) { box.innerHTML = '<div class="empty-msg">لا يوجد أيجنتات</div>'; return; }
+      box.innerHTML = '<table class="dash-t"><thead><tr><th>الأيجنت</th><th>الحالة</th><th>دخل الساعة</th><th>خرج الساعة</th><th>سجّل النهارده؟</th><th>عدد الأوردرات</th><th>آخر تسجيل</th></tr></thead><tbody>' +
+        rows.map(r => `<tr${r.cnt === 0 ? ' style="background:#fee2e2"' : ''}><td class="nm">${escapeHtml(r.n)}</td><td>${r.online ? '🟢 متصل' : (r.lo ? '⚪ خرج' : '—')}</td><td>${r.fi ? hm(r.fi) : '—'}</td><td>${r.lo ? hm(r.lo) : '—'}</td><td>${r.cnt > 0 ? '✅ أيوه' : '<b style="color:#dc2626">⚠️ لأ</b>'}</td><td><b>${r.cnt}</b></td><td>${r.last ? hm(r.last) : '—'}</td></tr>`).join('') + '</tbody></table>';
+    }
     function renderDashboard() {
       if (!isAdminSession()) return;
+      renderAgentStatus();
       const mEl = document.getElementById('dashMonth');
       if (mEl && mEl.dataset.init !== '1') { mEl.value = currentMonthStr(); mEl.dataset.init = '1'; }
       const d = dashData();
@@ -2718,7 +2746,7 @@
       if (!body) return;
       if (!sb) { body.innerHTML = ''; empty.classList.remove('hidden'); return; }
       const r = await sb.from('audit').select('ts,username,action,order_id,details').order('id', { ascending: false }).limit(100);
-      const rows = (r && r.data) || [];
+      const rows = ((r && r.data) || []).filter(a => a.action !== '🔑 دخول' && a.action !== '🚪 نهاية شيفت');
       body.innerHTML = rows.map(a => {
         const d = new Date(a.ts);
         const when = d.toLocaleDateString('en-CA') + ' ' + d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
@@ -2842,6 +2870,7 @@
       }
       session = { type: 'employee', username: user };
       try { sessionStorage.setItem('co_s2', JSON.stringify({ u: CRED.u, h: CRED.h, ep: CRED.ep, t: 'employee' })); } catch (e) {}
+      coEvent('🔑 دخول');
       await refreshRemote();
       renderArchiveDropdown(); renderAll();
       renderCouponsPage();
@@ -2915,12 +2944,13 @@
         '<div class="btn-row" style="margin-top:12px;gap:8px;"><button class="btn" onclick="downloadShift()">⬇️ تنزيل الصورة</button><button class="btn btn-secondary" onclick="coModalClose();shiftEnd();doLogout()">🚪 تسجيل الخروج</button></div>' +
         '<div style="text-align:center;margin-top:8px;"><a href="#" onclick="coModalClose();return false;" style="font-size:12px;opacity:.7;">رجوع</a></div>');
     }
-    function shiftEnd() {
+    function coEvent(action) {
       try {
         const c = CRED, s = session; if (!c || !s || s.type !== 'employee') return;
-        fetch(CO_API, { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ op: 'q', u: c.u, h: c.h, ep: c.ep, t: 'audit', a: 'insert', d: { username: s.username, action: '🚪 نهاية شيفت', order_id: todayStr(), details: '' } }) }).catch(() => {});
+        fetch(CO_API, { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ op: 'q', u: c.u, h: c.h, ep: c.ep, t: 'audit', a: 'insert', d: { username: s.username, action: action, order_id: todayStr(), details: '' } }) }).catch(() => {});
       } catch (e) {}
     }
+    function shiftEnd() { coEvent('🚪 نهاية شيفت'); }
     function downloadShift() { const a = document.createElement('a'); a.href = window.__shiftUrl; a.download = window.__shiftName; document.body.appendChild(a); a.click(); a.remove(); }
 
 
@@ -3291,7 +3321,7 @@
     }, 5000);
 
     // تحديث الصفحة تلقائي لو نزلت نسخة جديدة (من غير ما يضيع اللي بيتكتب)
-    const BUILD = '2026-11-30-shiftbr';
+    const BUILD = '2026-11-30-agentstatus';
     async function chkUpd() {
       try {
         if (document.querySelector('dialog[open]')) return;
