@@ -608,6 +608,7 @@
     <button class="tab-btn" id="tabBtnCoupons" style="display: none;" onclick="switchTab('coupons')">🎁 كوبونات الموظفين</button>
     <button class="tab-btn" id="tabBtnDash" style="display: none;" onclick="switchTab('dash')">📊 لوحة الأيجنتات</button>
     <button class="tab-btn" id="tabBtnAccounts" style="display: none;" onclick="switchTab('accounts')">👥 الحسابات (أدمن)</button>
+    <button class="tab-btn" id="tabBtnReports" style="display: none;" onclick="switchTab('reports')">📈 التقارير</button>
   </div>
 
   <div class="btn-row" style="margin-bottom:16px;">
@@ -1312,6 +1313,21 @@
       <div id="agentStatusKpis" class="dash-kpis"></div>
       <div id="agentStatusWrap" class="dash-wrap"></div>
     </div>
+
+    <div class="card">
+      <h2>🕒 سجل الدخول والخروج (باليوم)</h2>
+      <div class="btn-row" style="align-items:flex-end;gap:8px;flex-wrap:wrap;">
+        <button class="btn btn-secondary" onclick="logDayMove(-1)">◀ اليوم السابق</button>
+        <div style="flex:1;min-width:150px;"><label style="margin-top:0">اليوم</label><input type="date" id="logDay" onchange="renderLoginLog(true)"></div>
+        <button class="btn btn-secondary" onclick="logDayMove(1)">اليوم التالي ▶</button>
+        <button class="btn btn-secondary" onclick="logDayToday()">النهارده</button>
+        <button class="btn btn-secondary" onclick="renderLoginLog(true)">🔄 تحديث</button>
+      </div>
+      <div id="logKpis" class="dash-kpis"></div>
+      <div id="logWrap" class="dash-wrap"></div>
+      <h3 style="margin:18px 0 8px;font-size:16px;">📋 تفاصيل الحركة بالوقت</h3>
+      <div id="logEvents" class="dash-wrap"></div>
+    </div>
     <div class="card">
       <h2>📊 لوحة الأوردرات الملغية لكل أيجنت</h2>
       <div class="btn-row" style="align-items:flex-end;gap:10px;flex-wrap:wrap;">
@@ -1322,6 +1338,45 @@
       <div id="dashKpis" class="dash-kpis"></div>
       <div id="dashTableWrap" class="dash-wrap"></div>
       <div style="position:relative;height:320px;margin-top:18px;"><canvas id="dashChart"></canvas></div>
+    </div>
+  </div>
+
+  <div id="pageReports" class="hidden">
+    <div class="card">
+      <h2>📈 التقارير</h2>
+      <div class="filters">
+        <div>
+          <label style="margin-top:0">نوع التقرير</label>
+          <select id="repType" onchange="onRepTypeChange()">
+            <option value="day">تقرير يومي</option>
+            <option value="month">تقرير شهري</option>
+          </select>
+        </div>
+        <div id="repDayWrap">
+          <label style="margin-top:0">اليوم</label>
+          <input type="date" id="repDay" onchange="renderReports()">
+        </div>
+        <div id="repMonthWrap" style="display:none;">
+          <label style="margin-top:0">الشهر</label>
+          <input type="month" id="repMonth" onchange="renderReports()">
+        </div>
+        <div style="display:flex;align-items:flex-end;gap:8px;">
+          <button class="btn btn-secondary" onclick="repDayMove(-1)">◀ السابق</button>
+          <button class="btn btn-secondary" onclick="repDayMove(1)">التالي ▶</button>
+        </div>
+      </div>
+      <div class="btn-row" style="margin-top:0;flex-wrap:wrap;">
+        <button class="btn" onclick="exportReportExcel()">📥 تنزيل Excel</button>
+        <button class="btn btn-secondary" onclick="printReport()">🖨️ طباعة</button>
+        <button class="btn btn-secondary" onclick="downloadReportImage()">🖼️ تنزيل صورة</button>
+      </div>
+      <div id="repTitle" style="margin-top:14px;font-size:15px;font-weight:700;"></div>
+      <div id="repKpis" class="dash-kpis"></div>
+      <h3 style="margin:18px 0 8px;font-size:16px;">🏢 حسب الفرع</h3>
+      <div id="repBranch" class="dash-wrap"></div>
+      <h3 style="margin:18px 0 8px;font-size:16px;">❗ أسباب الكنسلة</h3>
+      <div id="repReasons" class="dash-wrap"></div>
+      <div style="position:relative;height:320px;margin-top:18px;"><canvas id="repChart"></canvas></div>
     </div>
   </div>
 
@@ -1954,6 +2009,10 @@
       if (accTab) accTab.style.display = admin ? '' : 'none';
       const dashTab = document.getElementById('tabBtnDash');
       if (dashTab) dashTab.style.display = admin ? '' : 'none';
+      const repTab = document.getElementById('tabBtnReports');
+      if (repTab) repTab.style.display = admin ? '' : 'none';
+      const repPage = document.getElementById('pageReports');
+      if (!admin && repPage && !repPage.classList.contains('hidden')) switchTab('orders');
       const accPage = document.getElementById('pageAccounts');
       if (!admin && accPage && !accPage.classList.contains('hidden')) switchTab('orders');
       if (lock) lock.style.display = admin ? 'none' : '';
@@ -2622,21 +2681,24 @@
 
     // ===================== التابات =====================
     function switchTab(tab) {
-      if ((tab === 'accounts' || tab === 'dash') && !isAdminSession()) tab = 'orders';
+      if ((tab === 'accounts' || tab === 'dash' || tab === 'reports') && !isAdminSession()) tab = 'orders';
       document.getElementById('pageOrders').classList.toggle('hidden', tab !== 'orders');
       document.getElementById('pageLoaded').classList.toggle('hidden', tab !== 'loaded');
       document.getElementById('tabBtnLoaded').classList.toggle('active', tab === 'loaded');
       document.getElementById('pageCoupons').classList.toggle('hidden', tab !== 'coupons');
       document.getElementById('pageAccounts').classList.toggle('hidden', tab !== 'accounts');
       document.getElementById('pageDash').classList.toggle('hidden', tab !== 'dash');
+      document.getElementById('pageReports').classList.toggle('hidden', tab !== 'reports');
       document.getElementById('tabBtnOrders').classList.toggle('active', tab === 'orders');
       document.getElementById('tabBtnCoupons').classList.toggle('active', tab === 'coupons');
       document.getElementById('tabBtnAccounts').classList.toggle('active', tab === 'accounts');
       document.getElementById('tabBtnDash').classList.toggle('active', tab === 'dash');
+      document.getElementById('tabBtnReports').classList.toggle('active', tab === 'reports');
       if (tab === 'loaded') renderLoaded();
       if (tab === 'coupons') renderCouponsPage();
       if (tab === 'accounts') renderAccountsPage();
       if (tab === 'dash') renderDashboard();
+      if (tab === 'reports') renderReports();
       window.scrollTo({ top: 0 });
     }
 
@@ -2731,6 +2793,283 @@
       const buf = await wb.xlsx.writeBuffer();
       const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
       a.download = 'agents-canceled-orders.xlsx'; document.body.appendChild(a); a.click(); a.remove();
+    }
+
+
+    // ===================== سجل الدخول والخروج (باليوم) =====================
+    const CO_LOG_ACTIONS = { '🔑 دخول': 'in', '🚪 نهاية شيفت': 'out' };
+    let coLogCache = {};
+    function coDateStr(d) { const p = n => String(n).padStart(2, '0'); return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()); }
+    function coDur(ms) {
+      if (ms === null || ms === undefined || isNaN(ms) || ms < 0) return '—';
+      const m = Math.round(ms / 60000), h = Math.floor(m / 60), mm = m % 60;
+      return (h ? h + 'س ' : '') + mm + 'د';
+    }
+    function coHM(t) { const d = new Date(t); return isNaN(d) ? '—' : String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); }
+    function coDayLabel(day) {
+      const names = ['الأحد', 'الاتنين', 'التلات', 'الأربع', 'الخميس', 'الجمعة', 'السبت'];
+      const d = new Date(day + 'T12:00:00');
+      return isNaN(d) ? day : day + ' — ' + names[d.getDay()];
+    }
+    function logDayGet() { const el = document.getElementById('logDay'); if (!el) return todayStr(); if (!el.value) el.value = todayStr(); return el.value; }
+    function logDayMove(delta) {
+      const el = document.getElementById('logDay'); if (!el) return;
+      const parts = logDayGet().split('-').map(Number);
+      const d = new Date(parts[0], (parts[1] || 1) - 1, parts[2] || 1, 12, 0, 0);
+      d.setDate(d.getDate() + delta);
+      el.value = coDateStr(d);
+      renderLoginLog();
+    }
+    function logDayToday() { const el = document.getElementById('logDay'); if (el) el.value = todayStr(); renderLoginLog(); }
+    async function renderLoginLog(force) {
+      if (!isAdminSession()) return;
+      const wrap = document.getElementById('logWrap'), evBox = document.getElementById('logEvents'), kpBox = document.getElementById('logKpis');
+      if (!wrap) return;
+      const day = logDayGet();
+      if (!force && coLogCache[day]) { paintLoginLog(day, coLogCache[day]); return; }
+      wrap.innerHTML = '<div class="empty-msg">⏳ جاري التحميل...</div>';
+      evBox.innerHTML = ''; kpBox.innerHTML = '';
+      let rows = [], got = false;
+      try {
+        if (sb) {
+          const r = await sb.from('audit').select('ts,username,action').eq('order_id', day).order('id', { ascending: false }).limit(500);
+          if (r && !r.error) { rows = r.data || []; got = true; }
+        }
+      } catch (e) { got = false; }
+      if (!got) {
+        try {
+          const r2 = await sb.from('audit').select('ts,username,action').order('id', { ascending: false }).limit(1000);
+          rows = ((r2 && r2.data) || []).filter(a => { const t = new Date(a.ts); return !isNaN(t) && coDateStr(t) === day; });
+        } catch (e) { rows = []; }
+      }
+      const evs = rows
+        .filter(a => CO_LOG_ACTIONS[a.action])
+        .map(a => ({ ts: a.ts, t: new Date(a.ts).getTime(), u: a.username || '—', kind: CO_LOG_ACTIONS[a.action] }))
+        .filter(e => !isNaN(e.t))
+        .sort((a, b) => a.t - b.t);
+      coLogCache[day] = evs;
+      paintLoginLog(day, evs);
+    }
+    function paintLoginLog(day, evs) {
+      const wrap = document.getElementById('logWrap'), evBox = document.getElementById('logEvents'), kpBox = document.getElementById('logKpis');
+      if (!wrap) return;
+      const kp = (c, n, l) => '<div class="dash-kpi" style="background:' + c + '"><b>' + n + '</b><span>' + l + '</span></div>';
+      if (!evs || !evs.length) {
+        kpBox.innerHTML = kp('#64748b', 0, 'أيجنتات ظهرت') + kp('#64748b', 0, 'دخول') + kp('#64748b', 0, 'خروج') + kp('#64748b', '—', 'إجمالي وقت الشيفت');
+        wrap.innerHTML = '<div class="empty-msg">مفيش دخول أو خروج مسجل في اليوم ده</div>';
+        evBox.innerHTML = '<div class="empty-msg">مفيش حركة</div>';
+        return;
+      }
+      const byAgent = {};
+      evs.forEach(e => { const a = byAgent[e.u] || (byAgent[e.u] = { n: e.u, evs: [] }); a.evs.push(e); });
+      const list = Object.values(byAgent).map(a => {
+        a.evs.sort((x, y) => x.t - y.t);
+        let total = 0, open = null, nIn = 0, nOut = 0, first = null, last = null;
+        a.evs.forEach(e => {
+          if (e.kind === 'in') { nIn++; if (first === null) first = e.t; if (open === null) open = e.t; }
+          else { nOut++; last = e.t; if (open !== null) { total += e.t - open; open = null; } }
+        });
+        return { n: a.n, first, last, nIn, nOut, total, open: open !== null, lastSeen: a.evs[a.evs.length - 1].t };
+      }).sort((a, b) => (a.first || 0) - (b.first || 0) || a.n.localeCompare(b.n, 'ar'));
+      const totAll = list.reduce((s, r) => s + (r.total || 0), 0);
+      kpBox.innerHTML = kp('#4f46e5', list.length, 'أيجنتات ظهرت') + kp('#16a34a', evs.filter(e => e.kind === 'in').length, 'دخول') + kp('#dc2626', evs.filter(e => e.kind === 'out').length, 'خروج') + kp('#0ea5e9', coDur(totAll), 'إجمالي وقت الشيفت');
+      wrap.innerHTML = '<table class="dash-t"><thead><tr><th>الأيجنت</th><th>أول دخول</th><th>آخر خروج</th><th>عدد الدخول</th><th>عدد الخروج</th><th>إجمالي وقت الشيفت</th><th>الحالة</th></tr></thead><tbody>' +
+        list.map(r => '<tr><td class="nm">' + escapeHtml(r.n) + '</td><td>' + (r.first ? coHM(r.first) : '—') + '</td><td>' + (r.last ? coHM(r.last) : '—') + '</td><td>' + r.nIn + '</td><td>' + r.nOut + '</td><td><b>' + coDur(r.total) + '</b></td><td>' + (r.open ? '🟢 سجل دخول ولسه مخرجش' : '⚪ خرج') + '</td></tr>').join('') +
+        '</tbody></table>';
+      evBox.innerHTML = '<table class="dash-t"><thead><tr><th>الوقت</th><th>الأيجنت</th><th>الحركة</th></tr></thead><tbody>' +
+        evs.slice().reverse().map(e => '<tr><td style="white-space:nowrap;">' + coHM(e.t) + '</td><td class="nm">' + escapeHtml(e.u) + '</td><td>' + (e.kind === 'in' ? '🔑 دخول' : '🚪 خروج / نهاية شيفت') + '</td></tr>').join('') +
+        '</tbody></table>';
+      const note = document.createElement('div');
+      note.style.cssText = 'font-size:12px;opacity:.65;margin-top:8px;';
+      note.textContent = coDayLabel(day);
+      wrap.appendChild(note);
+    }
+
+    // ===================== التقارير =====================
+    let repChartInst = null;
+    function repMonthName(m) {
+      const names = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
+      const parts = String(m || '').split('-'); const i = parseInt(parts[1], 10);
+      return (names[i - 1] || m) + ' ' + (parts[0] || '');
+    }
+    function repPeriod() {
+      const t = document.getElementById('repType');
+      const type = t && t.value === 'month' ? 'month' : 'day';
+      const dayEl = document.getElementById('repDay'), monEl = document.getElementById('repMonth');
+      if (dayEl && !dayEl.value) dayEl.value = todayStr();
+      if (monEl && !monEl.value) monEl.value = currentMonthStr();
+      const day = dayEl ? dayEl.value : todayStr();
+      const month = monEl ? monEl.value : currentMonthStr();
+      return { type: type, day: day, month: month, key: type === 'month' ? month : day };
+    }
+    function onRepTypeChange() {
+      const p = repPeriod();
+      document.getElementById('repDayWrap').style.display = p.type === 'day' ? '' : 'none';
+      document.getElementById('repMonthWrap').style.display = p.type === 'month' ? '' : 'none';
+      renderReports();
+    }
+    function repDayMove(delta) {
+      const p = repPeriod();
+      if (p.type === 'month') {
+        const parts = p.month.split('-').map(Number);
+        const d = new Date(parts[0], (parts[1] || 1) - 1 + delta, 1, 12);
+        document.getElementById('repMonth').value = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
+      } else {
+        const parts = p.day.split('-').map(Number);
+        const d = new Date(parts[0], (parts[1] || 1) - 1, parts[2] || 1, 12);
+        d.setDate(d.getDate() + delta);
+        document.getElementById('repDay').value = coDateStr(d);
+      }
+      renderReports();
+    }
+    function repData() {
+      const p = repPeriod();
+      const rows = getAllOrdersCombined().filter(e => (e.orderDate || '').startsWith(p.key));
+      const bm = {}, rm = {};
+      rows.forEach(e => {
+        const b = e.branch || '—';
+        const o = bm[b] || (bm[b] = { n: b, t: 0, b: 0, d: 0, tal: 0, res: 0 });
+        o.t++;
+        if (e.cancelType === 'اتضرب في الفرع') o.b++;
+        if (e.cancelType === 'اتلغى من طلبات مباشرة') o.d++;
+        if (e.loadedOn === 'طلبات') o.tal++;
+        if (e.loadedOn === 'المطعم') o.res++;
+        const r = e.cancelReason || 'غير محدد';
+        rm[r] = (rm[r] || 0) + 1;
+      });
+      const br = Object.values(bm).sort((a, b) => b.t - a.t || a.n.localeCompare(b.n, 'ar'));
+      const reasons = Object.entries(rm).sort((a, b) => b[1] - a[1]);
+      const days = {};
+      rows.forEach(e => { const k = (e.orderDate || '').slice(0, 10); if (k) days[k] = 1; });
+      const tot = {
+        t: rows.length,
+        b: rows.filter(e => e.cancelType === 'اتضرب في الفرع').length,
+        d: rows.filter(e => e.cancelType === 'اتلغى من طلبات مباشرة').length,
+        tal: rows.filter(e => e.loadedOn === 'طلبات').length,
+        res: rows.filter(e => e.loadedOn === 'المطعم').length,
+        days: Object.keys(days).length
+      };
+      const title = p.type === 'month' ? 'تقرير شهري — ' + repMonthName(p.month) : 'تقرير يومي — ' + coDayLabel(p.day);
+      return { p: p, rows: rows, br: br, reasons: reasons, tot: tot, title: title };
+    }
+    function renderReports() {
+      if (!isAdminSession()) return;
+      const d = repData();
+      const kp = (c, n, l) => '<div class="dash-kpi" style="background:' + c + '"><b>' + n + '</b><span>' + l + '</span></div>';
+      document.getElementById('repTitle').textContent = d.title;
+      const avg = d.p.type === 'month' && d.tot.days ? (d.tot.t / d.tot.days).toFixed(1) : null;
+      document.getElementById('repKpis').innerHTML =
+        kp('#4f46e5', d.tot.t, 'إجمالي الملغي') +
+        kp('#dc2626', d.tot.b, 'اتضرب في الفرع') +
+        kp('#7c3aed', d.tot.d, 'اتلغى من طلبات مباشرة') +
+        kp('#0ea5e9', d.tot.tal, 'محمّل على طلبات') +
+        kp('#16a34a', d.tot.res, 'محمّل على المطعم') +
+        kp('#64748b', avg === null ? d.tot.days : avg, avg === null ? 'عدد الأيام' : 'متوسط اليوم');
+      const bw = document.getElementById('repBranch');
+      if (!d.br.length) bw.innerHTML = '<div class="empty-msg">لا توجد أوردرات ملغية في الفترة دي</div>';
+      else bw.innerHTML = '<table class="dash-t"><thead><tr><th>الفرع</th><th>الإجمالي</th><th>اتضرب في الفرع</th><th>اتلغى من طلبات مباشرة</th><th>محمّل على طلبات</th><th>محمّل على المطعم</th></tr></thead><tbody>' +
+        d.br.map(r => '<tr><td class="nm">' + escapeHtml(r.n) + '</td><td><b>' + r.t + '</b></td><td>' + r.b + '</td><td>' + r.d + '</td><td>' + r.tal + '</td><td>' + r.res + '</td></tr>').join('') +
+        '<tr class="dash-tot"><td class="nm">الإجمالي</td><td>' + d.tot.t + '</td><td>' + d.tot.b + '</td><td>' + d.tot.d + '</td><td>' + d.tot.tal + '</td><td>' + d.tot.res + '</td></tr></tbody></table>';
+      const rw = document.getElementById('repReasons');
+      if (!d.reasons.length) rw.innerHTML = '<div class="empty-msg">لا توجد أسباب مسجلة</div>';
+      else rw.innerHTML = '<table class="dash-t"><thead><tr><th>السبب</th><th>العدد</th><th>النسبة</th></tr></thead><tbody>' +
+        d.reasons.map(r => '<tr><td class="nm">' + escapeHtml(r[0]) + '</td><td><b>' + r[1] + '</b></td><td>' + (d.tot.t ? Math.round(r[1] / d.tot.t * 100) : 0) + '%</td></tr>').join('') +
+        '</tbody></table>';
+      if (typeof Chart !== 'undefined') {
+        const ctx = document.getElementById('repChart');
+        if (repChartInst) { repChartInst.destroy(); repChartInst = null; }
+        if (ctx && d.br.length) {
+          repChartInst = new Chart(ctx, { type: 'bar', data: { labels: d.br.map(r => r.n), datasets: [
+            { label: 'اتضرب في الفرع', data: d.br.map(r => r.b), backgroundColor: '#dc2626' },
+            { label: 'اتلغى من طلبات مباشرة', data: d.br.map(r => r.d), backgroundColor: '#7c3aed' },
+            { label: 'غير محدد', data: d.br.map(r => r.t - r.b - r.d), backgroundColor: '#cbd5e1' }
+          ] }, options: { responsive: true, maintainAspectRatio: false, scales: { x: { stacked: true }, y: { stacked: true, beginAtZero: true, ticks: { precision: 0 } } }, plugins: { legend: { position: 'bottom' } } } });
+        }
+      }
+    }
+    async function exportReportExcel() {
+      if (typeof ExcelJS === 'undefined') { toast('❌ مكتبة الإكسيل مش متحمّلة'); return; }
+      const d = repData();
+      const wb = new ExcelJS.Workbook(); wb.creator = 'Mr.omar abdelmonim';
+      const sh = wb.addWorksheet('تقرير', { views: [{ rightToLeft: true, showGridLines: false }] });
+      sh.columns = [{ width: 30 }, { width: 14 }, { width: 18 }, { width: 22 }, { width: 18 }, { width: 18 }];
+      const line = { style: 'thin', color: { argb: 'FFCBD5E1' } }, bd = { top: line, left: line, bottom: line, right: line };
+      sh.mergeCells(1, 1, 1, 6);
+      const t = sh.getCell(1, 1); t.value = '📈 ' + d.title;
+      t.font = { bold: true, size: 15, color: { argb: 'FFFFFFFF' } }; t.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF312E81' } };
+      t.alignment = { horizontal: 'center', vertical: 'middle' }; sh.getRow(1).height = 32;
+      const kpis = [['إجمالي الملغي', d.tot.t], ['اتضرب في الفرع', d.tot.b], ['اتلغى من طلبات مباشرة', d.tot.d], ['محمّل على طلبات', d.tot.tal], ['محمّل على المطعم', d.tot.res], ['عدد الأيام', d.tot.days]];
+      kpis.forEach((k, i) => {
+        const c1 = sh.getCell(2 + i, 1), c2 = sh.getCell(2 + i, 2);
+        c1.value = k[0]; c1.font = { bold: true }; c1.border = bd; c1.alignment = { horizontal: 'right', vertical: 'middle' };
+        c2.value = k[1]; c2.border = bd; c2.alignment = { horizontal: 'center', vertical: 'middle' };
+      });
+      const startRow = 9;
+      sh.mergeCells(startRow, 1, startRow, 6);
+      const h = sh.getCell(startRow, 1); h.value = 'حسب الفرع'; h.font = { bold: true, color: { argb: 'FFFFFFFF' } }; h.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF4F46E5' } }; h.alignment = { horizontal: 'center' };
+      ['الفرع', 'الإجمالي', 'اتضرب في الفرع', 'اتلغى من طلبات مباشرة', 'محمّل على طلبات', 'محمّل على المطعم'].forEach((l, i) => {
+        const c = sh.getCell(startRow + 1, i + 1); c.value = l; c.font = { bold: true }; c.border = bd; c.alignment = { horizontal: 'center', vertical: 'middle' };
+      });
+      const put = (r, vals) => vals.forEach((v, i) => { const c = sh.getCell(r, i + 1); c.value = v; c.border = bd; c.alignment = { horizontal: 'center', vertical: 'middle' }; });
+      d.br.forEach((r, i) => put(startRow + 2 + i, [r.n, r.t, r.b, r.d, r.tal, r.res]));
+      put(startRow + 2 + d.br.length, ['الإجمالي', d.tot.t, d.tot.b, d.tot.d, d.tot.tal, d.tot.res]);
+      const rStart = startRow + 4 + d.br.length;
+      sh.mergeCells(rStart, 1, rStart, 3);
+      const h2 = sh.getCell(rStart, 1); h2.value = 'أسباب الكنسلة'; h2.font = { bold: true, color: { argb: 'FFFFFFFF' } }; h2.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF4F46E5' } }; h2.alignment = { horizontal: 'center' };
+      ['السبب', 'العدد', 'النسبة'].forEach((l, i) => { const c = sh.getCell(rStart + 1, i + 1); c.value = l; c.font = { bold: true }; c.border = bd; c.alignment = { horizontal: 'center' }; });
+      d.reasons.forEach((r, i) => put(rStart + 2 + i, [r[0], r[1], (d.tot.t ? Math.round(r[1] / d.tot.t * 100) : 0) + '%']));
+      const buf = await wb.xlsx.writeBuffer();
+      const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+      a.download = 'report-' + d.p.key + '.xlsx'; document.body.appendChild(a); a.click(); a.remove();
+    }
+    function printReport() {
+      const d = repData();
+      const w = window.open('', '_blank');
+      if (!w) { toast('❌ المتصفح منع فتح نافذة الطباعة'); return; }
+      const rows = d.br.map(r => '<tr><td>' + escapeHtml(r.n) + '</td><td>' + r.t + '</td><td>' + r.b + '</td><td>' + r.d + '</td><td>' + r.tal + '</td><td>' + r.res + '</td></tr>').join('');
+      const rrows = d.reasons.map(r => '<tr><td>' + escapeHtml(r[0]) + '</td><td>' + r[1] + '</td><td>' + (d.tot.t ? Math.round(r[1] / d.tot.t * 100) : 0) + '%</td></tr>').join('');
+      w.document.write('<!DOCTYPE html><html dir="rtl" lang="ar"><head><meta charset="utf-8"><title>' + escapeHtml(d.title) + '</title><style>body{font-family:Tahoma,Arial,sans-serif;padding:24px;color:#0f172a}h1{font-size:20px;margin:0 0 4px}.sub{color:#64748b;font-size:13px;margin-bottom:16px}.k{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:18px}.k div{border:1px solid #e2e8f0;border-radius:10px;padding:10px 14px;min-width:120px}.k b{display:block;font-size:20px}table{width:100%;border-collapse:collapse;margin-bottom:18px;font-size:13px}th,td{border:1px solid #cbd5e1;padding:7px 9px;text-align:center}th{background:#e0e7ff}.nm{text-align:right;font-weight:700}h2{font-size:15px;margin:16px 0 8px}.ft{margin-top:18px;color:#94a3b8;font-size:12px}</style></head><body><h1>📈 ' + escapeHtml(d.title) + '</h1><div class="sub">الأوردرات الملغية — بدون مبيعات</div>' +
+        '<div class="k"><div><b>' + d.tot.t + '</b>إجمالي الملغي</div><div><b>' + d.tot.b + '</b>اتضرب في الفرع</div><div><b>' + d.tot.d + '</b>اتلغى من طلبات مباشرة</div><div><b>' + d.tot.tal + '</b>محمّل على طلبات</div><div><b>' + d.tot.res + '</b>محمّل على المطعم</div><div><b>' + d.tot.days + '</b>عدد الأيام</div></div>' +
+        '<h2>حسب الفرع</h2><table><thead><tr><th>الفرع</th><th>الإجمالي</th><th>اتضرب في الفرع</th><th>اتلغى من طلبات مباشرة</th><th>محمّل على طلبات</th><th>محمّل على المطعم</th></tr></thead><tbody>' + rows + '</tbody></table>' +
+        '<h2>أسباب الكنسلة</h2><table><thead><tr><th>السبب</th><th>العدد</th><th>النسبة</th></tr></thead><tbody>' + rrows + '</tbody></table>' +
+        '<div class="ft">Made by Mr. Omar Abdelmoniam</div></body></html>');
+      w.document.close(); w.focus();
+      setTimeout(function () { try { w.print(); } catch (e) {} }, 400);
+    }
+    function downloadReportImage() {
+      const d = repData();
+      const W = 900, head = 150, kpiH = 130, tblTop = head + kpiH + 40, rh = 46;
+      const brN = Math.max(d.br.length, 1), H = tblTop + 60 + rh * brN + 70;
+      const c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d');
+      x.fillStyle = '#f8fafc'; x.fillRect(0, 0, W, H);
+      const g = x.createLinearGradient(0, 0, W, head); g.addColorStop(0, '#312e81'); g.addColorStop(1, '#4f46e5');
+      x.fillStyle = g; x.fillRect(0, 0, W, head);
+      x.direction = 'rtl'; x.textAlign = 'center'; x.textBaseline = 'middle';
+      x.fillStyle = '#fff'; x.font = 'bold 34px Tahoma, Arial, sans-serif'; x.fillText(d.title, W / 2, 55);
+      x.font = '22px Tahoma, Arial, sans-serif'; x.fillText('الأوردرات الملغية — ملخص', W / 2, 105);
+      const box = (cx, color, l, n) => {
+        x.fillStyle = color; x.beginPath(); if (x.roundRect) x.roundRect(cx - 95, head + 30, 190, 90, 16); else x.rect(cx - 95, head + 30, 190, 90); x.fill();
+        x.fillStyle = '#fff'; x.font = 'bold 34px Tahoma, Arial, sans-serif'; x.fillText(String(n), cx, head + 60);
+        x.font = 'bold 16px Tahoma, Arial, sans-serif'; x.fillText(l, cx, head + 100);
+      };
+      box(760, '#4f46e5', 'إجمالي الملغي', d.tot.t); box(560, '#dc2626', 'اتضرب في الفرع', d.tot.b);
+      box(360, '#7c3aed', 'اتلغى من طلبات', d.tot.d); box(160, '#0ea5e9', 'محمّل على طلبات', d.tot.tal);
+      const CX = [760, 620, 470, 320, 170, 60];
+      const heads = [['الفرع', ''], ['الإجمالي', ''], ['اتضرب', 'في الفرع'], ['اتلغى من', 'طلبات مباشرة'], ['محمّل على', 'طلبات'], ['محمّل على', 'المطعم']];
+      x.fillStyle = '#e0e7ff'; x.fillRect(20, tblTop, W - 40, 60);
+      x.fillStyle = '#312e81'; x.font = 'bold 17px Tahoma, Arial, sans-serif';
+      heads.forEach((h, i) => { if (h[1]) { x.fillText(h[0], CX[i], tblTop + 20); x.fillText(h[1], CX[i], tblTop + 42); } else x.fillText(h[0], CX[i], tblTop + 31); });
+      if (!d.br.length) { x.fillStyle = '#64748b'; x.font = '22px Tahoma, Arial, sans-serif'; x.fillText('لا توجد أوردرات ملغية في الفترة دي', W / 2, tblTop + 90); }
+      d.br.forEach((r, i) => {
+        const y = tblTop + 60 + rh * i;
+        if (i % 2) { x.fillStyle = '#eef2ff'; x.fillRect(20, y, W - 40, rh - 4); }
+        const cy = y + rh / 2 - 2;
+        const v = [r.n, r.t, r.b, r.d, r.tal, r.res], col = ['#0f172a', '#0f172a', '#dc2626', '#7c3aed', '#0369a1', '#15803d'];
+        v.forEach((val, k) => { x.fillStyle = col[k]; x.font = 'bold 22px Tahoma, Arial, sans-serif'; x.fillText(String(val), CX[k], cy); });
+      });
+      x.fillStyle = '#94a3b8'; x.font = '17px Tahoma, Arial, sans-serif'; x.fillText('Made by Mr. Omar Abdelmoniam', W / 2, H - 26);
+      const a = document.createElement('a'); a.href = c.toDataURL('image/png'); a.download = 'report-' + d.p.key + '.png';
+      document.body.appendChild(a); a.click(); a.remove();
     }
 
     function renderAccountsPage() {
@@ -3322,7 +3661,7 @@
     }, 5000);
 
     // تحديث الصفحة تلقائي لو نزلت نسخة جديدة (من غير ما يضيع اللي بيتكتب)
-    const BUILD = '2026-11-30-agentstatus2';
+    const BUILD = '2026-12-01-dayslog';
     async function chkUpd() {
       try {
         if (document.querySelector('dialog[open]')) return;
