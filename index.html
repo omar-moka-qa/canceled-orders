@@ -3716,6 +3716,7 @@
         if (isMain || adm) {
           session = { type: 'admin', username: user };
           try { sessionStorage.setItem('co_s2', JSON.stringify({ u: CRED.u, h: CRED.h, ep: CRED.ep, t: 'admin' })); } catch (e) {}
+          coEvent('🔑 دخول');
           await refreshRemote();
           renderArchiveDropdown(); renderAll();
           renderCouponsPage();
@@ -3748,7 +3749,7 @@
     }
 
     function logoutClick() {
-      if (session && session.type === 'employee') { try { showShiftReport(); return; } catch (e) { console.error(e); } }
+      if (session) { try { showShiftReport(); return; } catch (e) { console.error(e); } }
       doLogout();
     }
     function coModal(html) { const m = document.getElementById('coModal'); document.getElementById('coModalBody').innerHTML = html; m.style.display = 'flex'; m.classList.remove('hidden'); }
@@ -3816,7 +3817,7 @@
     }
     function coEvent(action) {
       try {
-        const c = CRED, s = session; if (!c || !s || s.type !== 'employee') return;
+        const c = CRED, s = session; if (!c || !s) return;
         fetch(CO_API, { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ op: 'q', u: c.u, h: c.h, ep: c.ep, t: 'audit', a: 'insert', d: { username: s.username, action: action, order_id: todayStr(), details: '' } }) }).catch(() => {});
       } catch (e) {}
     }
