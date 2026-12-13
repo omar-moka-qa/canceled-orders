@@ -3714,7 +3714,7 @@
         }
         if (!adm) adm = !!employees.find(e => e.role === 'admin' && e.username === user && (e.password === passHash || e.password === pass));
         if (isMain || adm) {
-          session = { type: 'admin', username: user };
+          session = { type: 'admin', username: user, loginAt: new Date().toISOString() };
           try { sessionStorage.setItem('co_s2', JSON.stringify({ u: CRED.u, h: CRED.h, ep: CRED.ep, t: 'admin' })); } catch (e) {}
           coEvent('🔑 دخول');
           await refreshRemote();
@@ -3739,7 +3739,7 @@
         showLoginStatus('❌ يوزر أو باسورد غلط');
         return;
       }
-      session = { type: 'employee', username: user };
+      session = { type: 'employee', username: user, loginAt: new Date().toISOString() };
       try { sessionStorage.setItem('co_s2', JSON.stringify({ u: CRED.u, h: CRED.h, ep: CRED.ep, t: 'employee' })); } catch (e) {}
       coEvent('🔑 دخول');
       await refreshRemote();
@@ -3749,7 +3749,7 @@
     }
 
     function logoutClick() {
-      if (session) { try { showShiftReport(); return; } catch (e) { console.error(e); } }
+      if (session) { showShiftReport().catch(e => { console.error(e); doLogout(); }); return; }
       doLogout();
     }
     function coModal(html) { const m = document.getElementById('coModal'); document.getElementById('coModalBody').innerHTML = html; m.style.display = 'flex'; m.classList.remove('hidden'); }
@@ -3768,31 +3768,61 @@
     }
     document.addEventListener('input', ev => { if (ev.target && ev.target.id === 'cancelTime') ev.target.dataset.auto = '0'; });
     window.addEventListener('DOMContentLoaded', buildReasonChips);
-    function shiftStats(user, day) {
-      const rows = getAllOrdersCombined().filter(e => e.createdBy === user && e.orderDate === day);
+    // شيفت الأيجنت = من آخر تسجيل دخول لحد تسجيل الخروج (مش تاريخ اليوم)
+    // عشان أوردرات بعد نص الليل تفضل على يوم الشيفت اللي بدأ قبل نص الليل
+    async function shiftLoginTs(user) {
+      try {
+        if (sb) {
+          const r = await sb.from('audit').select('ts').eq('username', user).eq('action', '🔑 دخول').order('ts', { ascending: false }).limit(1);
+          const row = ((r && r.data) || [])[0];
+          if (row && row.ts) return row.ts;
+        }
+      } catch (e) {}
+      return (session && session.loginAt) || null;
+    }
+    function shiftRows(user, fromISO, toISO) {
+      const to = toISO ? new Date(toISO).getTime() : Date.now();
+      const from = fromISO ? new Date(fromISO).getTime() : (to - 16 * 3600 * 1000);
+      return getAllOrdersCombined().filter(e => {
+        if (e.createdBy !== user) return false;
+        const t = e.createdAt ? new Date(e.createdAt).getTime() : NaN;
+        if (!isNaN(t)) return t >= from && t <= to;
+        return e.orderDate === todayStr();
+      });
+    }
+    function shiftStats(user, fromISO, toISO) {
+      const rows = shiftRows(user, fromISO, toISO);
       const bm = {};
       rows.forEach(e => { const k = e.branch || '—'; const o = bm[k] || (bm[k] = { n: k, t: 0, b: 0, d: 0, tal: 0, res: 0 }); o.t++; if (e.cancelType === 'اتضرب في الفرع') o.b++; if (e.cancelType === 'اتلغى من طلبات مباشرة') o.d++; if (e.loadedOn === 'طلبات') o.tal++; if (e.loadedOn === 'المطعم') o.res++; });
-      return { t: rows.length, tal: rows.filter(e => e.loadedOn === 'طلبات').length, res: rows.filter(e => e.loadedOn === 'المطعم').length, fb: rows.filter(e => e.cancelType === 'اتضرب في الفرع').length, dr: rows.filter(e => e.cancelType === 'اتلغى من طلبات مباشرة').length, br: Object.values(bm).sort((p, q) => q.t - p.t) };
+      const days = [...new Set(rows.map(e => e.orderDate).filter(Boolean))].sort();
+      return { t: rows.length, tal: rows.filter(e => e.loadedOn === 'طلبات').length, res: rows.filter(e => e.loadedOn === 'المطعم').length, fb: rows.filter(e => e.cancelType === 'اتضرب في الفرع').length, dr: rows.filter(e => e.cancelType === 'اتلغى من طلبات مباشرة').length, br: Object.values(bm).sort((p, q) => q.t - p.t), days: days };
     }
     function drawShiftCanvas(user, day, st) {
-      const br = st.br || [], rh = 50, th = 90 + rh * Math.max(br.length, 1), H = 520 + th;
+      const br = st.br || [], rh = 50, th = 90 + rh * Math.max(br.length, 1), H = 560 + th;
       const c = document.createElement('canvas'); c.width = 900; c.height = H; const x = c.getContext('2d');
       const g = x.createLinearGradient(0, 0, 900, 560); g.addColorStop(0, '#312e81'); g.addColorStop(1, '#4f46e5');
       x.fillStyle = '#f8fafc'; x.fillRect(0, 0, 900, H);
-      x.fillStyle = g; x.fillRect(0, 0, 900, 150);
+      x.fillStyle = g; x.fillRect(0, 0, 900, 170);
       x.direction = 'rtl'; x.textAlign = 'center'; x.textBaseline = 'middle';
       x.fillStyle = '#fff'; x.font = 'bold 40px Tahoma, Arial, sans-serif'; x.fillText('تقرير الأوردرات الملغية — نهاية الشيفت', 450, 58);
-      x.font = '28px Tahoma, Arial, sans-serif'; x.fillText(user + '   |   ' + day, 450, 108);
+      const days = (st.days || []).filter(Boolean);
+      const datesLabel = days.length ? days.join('  •  ') : day;
+      x.font = 'bold 26px Tahoma, Arial, sans-serif'; x.fillText(user + '   |   ' + '\u202A' + datesLabel + '\u202C', 450, 102);
+      const hmOf = iso => { try { const d = new Date(iso); return isNaN(d) ? '' : String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); } catch (e) { return ''; } };
+      const t1 = st.from ? hmOf(st.from) : '', t2 = st.to ? hmOf(st.to) : '';
+      let sub = t1 && t2 ? ('دخول ' + t1 + '   •   خروج ' + t2) : '';
+      if (days.length > 1) sub += (sub ? '   |   ' : '') + 'شيفت بين تاريخين';
+      if (sub) { x.font = '20px Tahoma, Arial, sans-serif'; x.fillStyle = '#e0e7ff'; x.fillText(sub, 450, 140); }
       const box = (cx, color, l1, l2, n) => {
-        x.fillStyle = color; x.beginPath(); if (x.roundRect) x.roundRect(cx - 100, 180, 200, 220, 20); else x.rect(cx - 100, 180, 200, 220); x.fill();
-        x.fillStyle = '#fff'; x.font = 'bold 84px Tahoma, Arial, sans-serif'; x.fillText(String(n), cx, 250);
-        x.font = 'bold 22px Tahoma, Arial, sans-serif'; x.fillText(l1, cx, 328); x.fillText(l2, cx, 360);
+        x.fillStyle = color; x.beginPath(); if (x.roundRect) x.roundRect(cx - 100, 200, 200, 220, 20); else x.rect(cx - 100, 200, 200, 220); x.fill();
+        x.fillStyle = '#fff'; x.font = 'bold 84px Tahoma, Arial, sans-serif'; x.fillText(String(n), cx, 270);
+        x.font = 'bold 22px Tahoma, Arial, sans-serif'; x.fillText(l1, cx, 348); x.fillText(l2, cx, 380);
       };
       box(785, '#dc2626', 'اتضرب', 'في الفرع', st.fb || 0); box(560, '#7c3aed', 'اتلغى من طلبات', 'مباشرة', st.dr || 0);
       box(335, '#0ea5e9', 'محمّل', 'على طلبات', st.tal); box(110, '#16a34a', 'محمّل', 'على المطعم', st.res);
       x.fillStyle = '#334155'; x.font = 'bold 30px Tahoma, Arial, sans-serif';
-      x.fillText('الإجمالي: ' + st.t, 450, 440);
-      const top = 480, hh = 74, CX = [750, 610, 490, 370, 245, 110];
+      x.fillText('الإجمالي: ' + st.t, 450, 460);
+      const top = 500, hh = 74, CX = [750, 610, 490, 370, 245, 110];
       const heads = [['الفرع', ''], ['إجمالي', 'الملغي'], ['اتضرب', 'في الفرع'], ['اتلغى من', 'طلبات مباشرة'], ['محمّل على', 'طلبات'], ['محمّل على', 'المطعم']];
       x.fillStyle = '#e0e7ff'; x.fillRect(20, top, 860, hh - 4);
       x.fillStyle = '#312e81'; x.font = 'bold 19px Tahoma, Arial, sans-serif';
@@ -3807,21 +3837,27 @@
       x.fillStyle = '#94a3b8'; x.font = '18px Tahoma, Arial, sans-serif'; x.fillText('Made by Mr. Omar Abdelmoniam', 450, H - 28);
       return c;
     }
-    function showShiftReport() {
-      const user = session.username, day = todayStr(), st = shiftStats(user, day);
+    async function showShiftReport() {
+      const user = session.username;
+      const fromISO = await shiftLoginTs(user);
+      const toISO = new Date().toISOString();
+      const st = shiftStats(user, fromISO, toISO);
+      st.from = fromISO; st.to = toISO;
+      const day = (st.days && st.days.length) ? st.days[st.days.length - 1] : todayStr();
+      window.__shiftDay = day;
       const c = drawShiftCanvas(user, day, st);
       window.__shiftUrl = c.toDataURL('image/png'); window.__shiftName = 'shift-report-' + user.replace(/\s+/g, '_') + '-' + day + '.png';
       coModal('<h3 style="margin:0 0 10px;text-align:center;">📸 تقرير نهاية الشيفت</h3><img src="' + window.__shiftUrl + '" style="width:100%;border-radius:12px;display:block;" alt="report">' +
         '<div class="btn-row" style="margin-top:12px;gap:8px;"><button class="btn" onclick="downloadShift()">⬇️ تنزيل الصورة</button><button class="btn btn-secondary" onclick="coModalClose();shiftEnd();doLogout()">🚪 تسجيل الخروج</button></div>' +
         '<div style="text-align:center;margin-top:8px;"><a href="#" onclick="coModalClose();return false;" style="font-size:12px;opacity:.7;">رجوع</a></div>');
     }
-    function coEvent(action) {
+    function coEvent(action, orderId) {
       try {
         const c = CRED, s = session; if (!c || !s) return;
-        fetch(CO_API, { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ op: 'q', u: c.u, h: c.h, ep: c.ep, t: 'audit', a: 'insert', d: { username: s.username, action: action, order_id: todayStr(), details: '' } }) }).catch(() => {});
+        fetch(CO_API, { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ op: 'q', u: c.u, h: c.h, ep: c.ep, t: 'audit', a: 'insert', d: { username: s.username, action: action, order_id: orderId || todayStr(), details: '' } }) }).catch(() => {});
       } catch (e) {}
     }
-    function shiftEnd() { coEvent('🚪 نهاية شيفت'); }
+    function shiftEnd() { coEvent('🚪 نهاية شيفت', window.__shiftDay || todayStr()); }
     function downloadShift() { const a = document.createElement('a'); a.href = window.__shiftUrl; a.download = window.__shiftName; document.body.appendChild(a); a.click(); a.remove(); }
 
 
