@@ -3715,7 +3715,7 @@
         if (!adm) adm = !!employees.find(e => e.role === 'admin' && e.username === user && (e.password === passHash || e.password === pass));
         if (isMain || adm) {
           session = { type: 'admin', username: user, loginAt: new Date().toISOString() };
-          try { sessionStorage.setItem('co_s2', JSON.stringify({ u: CRED.u, h: CRED.h, ep: CRED.ep, t: 'admin' })); } catch (e) {}
+          try { sessionStorage.setItem('co_s2', JSON.stringify({ u: CRED.u, h: CRED.h, ep: CRED.ep, t: 'admin', lat: session.loginAt })); } catch (e) {}
           coEvent('🔑 دخول');
           await refreshRemote();
           renderArchiveDropdown(); renderAll();
@@ -3740,7 +3740,7 @@
         return;
       }
       session = { type: 'employee', username: user, loginAt: new Date().toISOString() };
-      try { sessionStorage.setItem('co_s2', JSON.stringify({ u: CRED.u, h: CRED.h, ep: CRED.ep, t: 'employee' })); } catch (e) {}
+      try { sessionStorage.setItem('co_s2', JSON.stringify({ u: CRED.u, h: CRED.h, ep: CRED.ep, t: 'employee', lat: session.loginAt })); } catch (e) {}
       coEvent('🔑 دخول');
       await refreshRemote();
       renderArchiveDropdown(); renderAll();
@@ -4251,7 +4251,7 @@
         const v = await sb.rpc('verify_employee', { p_username: s.u, p_pass_hash: s.h });
         if (!v || v.error || !v.data) { sessionStorage.removeItem('co_s2'); return; }
         if (CRED && s.ep !== undefined && s.ep !== CRED.ep) { CRED = null; sessionStorage.removeItem('co_s2'); return; }
-        session = { type: v.data === 'admin' ? 'admin' : 'employee', username: s.u };
+        session = { type: v.data === 'admin' ? 'admin' : 'employee', username: s.u, loginAt: s.lat || null };
         await refreshRemote();
         renderArchiveDropdown(); renderAll();
         renderCouponsPage();
