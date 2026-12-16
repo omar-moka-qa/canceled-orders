@@ -1902,6 +1902,12 @@
       updateCloseMonthAccess();
       document.getElementById('monthFilter').value = currentMonthStr();
       document.getElementById('orderDate').value = todayStr();
+      // التقرير الشهري واليومي ولوحة الأيجنتات يبدأوا دايماً على الشهر/اليوم الشغال
+      const _repDayEl = document.getElementById('repDay'), _repMonEl = document.getElementById('repMonth');
+      if (_repDayEl) _repDayEl.value = todayStr();
+      if (_repMonEl) _repMonEl.value = currentMonthStr();
+      const _dashMonEl = document.getElementById('dashMonth');
+      if (_dashMonEl) { _dashMonEl.value = currentMonthStr(); _dashMonEl.dataset.init = '1'; }
       renderArchiveDropdown();
       populateLoginUsers();
       syncOrdersAccess();
@@ -2189,23 +2195,52 @@
       }
 
       const existingIdx = archive.findIndex(a => a.month === month);
+      const closeMsg = existingIdx !== -1
+        ? `الشهر ${month} متقفل قبل كده — عايز تستبدل الأرشيف بالبيانات الحالية؟ ${monthEntries.length} أوردر هيتنقلوا للأرشيف ومش هيبقوا في الجدول الشغال.`
+        : `هيتقفل شهر ${month}: ${monthEntries.length} أوردر هيتنقلوا للأرشيف ومش هيبقوا في الجدول الشغال، وهتنتقل تلقائي للشهر اللي بعده. تكمل؟`;
+      if (!confirm(closeMsg)) return;
+
       if (existingIdx !== -1) {
-        if (!confirm(`الشهر ${month} متقفل قبل كده، عايز تستبدل النسخة المحفوظة بالبيانات الحالية؟`)) return;
         archive[existingIdx] = { month, closedAt: new Date().toISOString(), entries: monthEntries };
       } else {
-        if (!confirm(`هيتقفل شهر ${month} ويتحفظ كمرجع، وهتنتقل تلقائي للشهر اللي بعده. تكمل؟`)) return;
         archive.push({ month, closedAt: new Date().toISOString(), entries: monthEntries });
       }
 
       await persistArchive();
       const closedMonth = archive.find(a => a.month === month);
       if (closedMonth) await remoteUpsertArchive(closedMonth);
-      logAudit('📁 إقفال شهر', month, monthEntries.length + ' أوردر');
+
+      // نقل مش نسخ: بعد ما الشهر اتأرشف، أوردراته تتشال من الجدول الشغال
+      // كده مفيش أوردر يتحسب مرتين، والجدول الشغال فيه الشهر الشغال بس
+      const closeIds = monthEntries.map(e => e.id);
+      let closeFail = 0, closeDone = 0;
+      const CLOSE_CHUNK = 10;
+      const closeEl = document.getElementById('closeStatus');
+      for (let ci = 0; ci < closeIds.length; ci += CLOSE_CHUNK) {
+        const part = closeIds.slice(ci, ci + CLOSE_CHUNK);
+        const results = await Promise.all(part.map(id => remoteDeleteEntry(id)));
+        results.forEach(ok => { if (!ok) closeFail++; });
+        closeDone += part.length;
+        if (closeEl) closeEl.textContent = '⏳ جاري نقل ' + closeDone + ' من ' + closeIds.length + ' أوردر للأرشيف...';
+      }
+      if (closeFail === 0) {
+        entries = entries.filter(e => !(e.orderDate || '').startsWith(month));
+      } else {
+        await refreshRemote();
+      }
+
+      logAudit('📁 إقفال شهر', month, closeIds.length + ' أوردر اتنقلوا للأرشيف');
       renderArchiveDropdown();
+      const archSel = document.getElementById('archiveSelect');
+      if (archSel) { archSel.value = month; renderArchiveSheet(); }
 
       document.getElementById('monthFilter').value = nextMonthStr(month);
       renderAll();
-      showCloseStatus(`✅ اتقفل شهر ${month} وحفظ كمرجع، دلوقتي بتشتغل على الشهر الجديد`);
+      if (closeFail === 0) {
+        showCloseStatus(`✅ اتقفل شهر ${month}: ${closeIds.length} أوردر اتنقلوا للأرشيف، والجدول الشغال بقى شهر ${nextMonthStr(month)}`);
+      } else {
+        showCloseStatus(`⚠️ الشهر اتأرشف بس ${closeFail} أوردر لسه في الجدول — جرّب «إقفال الشهر» تاني`);
+      }
     }
 
     function renderArchiveDropdown() {
@@ -2285,9 +2320,10 @@
     }
 
     function getAllOrdersCombined() {
-      let allRows = [];
-      archive.forEach(a => { a.entries.forEach(e => allRows.push(e)); });
-      entries.forEach(e => allRows.push(e));
+      // الأوردر بيتحسب مرة واحدة بس حتى لو موجود في الأرشيف وفي الجدول
+      let allRows = [], seen = {};
+      archive.forEach(a => { (a.entries || []).forEach(e => { if (e && e.id && !seen[e.id]) { seen[e.id] = 1; allRows.push(e); } }); });
+      entries.forEach(e => { if (e && e.id && !seen[e.id]) { seen[e.id] = 1; allRows.push(e); } });
       allRows.sort((a, b) => (a.orderDate || '').localeCompare(b.orderDate || ''));
       return allRows;
     }
@@ -2862,8 +2898,8 @@
     let dashChartInst = null;
     function dashData() {
       const mEl = document.getElementById('dashMonth');
-      const month = mEl ? mEl.value : '';
-      const rows = getAllOrdersCombined().filter(e => !month || (e.orderDate || '').startsWith(month));
+      const month = (mEl && mEl.value) ? mEl.value : currentMonthStr();
+      const rows = getAllOrdersCombined().filter(e => (e.orderDate || '').startsWith(month));
       const M = {};
       rows.forEach(e => {
         const a = e.createdBy || 'بدون أيجنت';
