@@ -2196,12 +2196,17 @@
 
       const existingIdx = archive.findIndex(a => a.month === month);
       const closeMsg = existingIdx !== -1
-        ? `الشهر ${month} متقفل قبل كده — عايز تستبدل الأرشيف بالبيانات الحالية؟ ${monthEntries.length} أوردر هيتنقلوا للأرشيف ومش هيبقوا في الجدول الشغال.`
+        ? `الشهر ${month} متقفل قبل كده — عايز تكمّل نقل اللي فاضل منه؟ ${monthEntries.length} أوردر هيتنقلوا للأرشيف ومش هيبقوا في الجدول الشغال، والأرشيف مش هيتأثر.`
         : `هيتقفل شهر ${month}: ${monthEntries.length} أوردر هيتنقلوا للأرشيف ومش هيبقوا في الجدول الشغال، وهتنتقل تلقائي للشهر اللي بعده. تكمل؟`;
       if (!confirm(closeMsg)) return;
 
       if (existingIdx !== -1) {
-        archive[existingIdx] = { month, closedAt: new Date().toISOString(), entries: monthEntries };
+        // لو الشهر متقفل قبل كده: نضم اللي في الأرشيف مع اللي في الجدول بدل ما نستبدل (مفيش أوردر يضيع)
+        const prevRec = archive[existingIdx];
+        const byId = {};
+        (prevRec.entries || []).forEach(x => { if (x && x.id) byId[x.id] = x; });
+        monthEntries.forEach(x => { if (x && x.id) byId[x.id] = x; });
+        archive[existingIdx] = { month, closedAt: prevRec.closedAt || new Date().toISOString(), entries: Object.keys(byId).map(k => byId[k]) };
       } else {
         archive.push({ month, closedAt: new Date().toISOString(), entries: monthEntries });
       }
@@ -2214,14 +2219,16 @@
       // كده مفيش أوردر يتحسب مرتين، والجدول الشغال فيه الشهر الشغال بس
       const closeIds = monthEntries.map(e => e.id);
       let closeFail = 0, closeDone = 0;
-      const CLOSE_CHUNK = 10;
       const closeEl = document.getElementById('closeStatus');
-      for (let ci = 0; ci < closeIds.length; ci += CLOSE_CHUNK) {
-        const part = closeIds.slice(ci, ci + CLOSE_CHUNK);
-        const results = await Promise.all(part.map(id => remoteDeleteEntry(id)));
-        results.forEach(ok => { if (!ok) closeFail++; });
-        closeDone += part.length;
-        if (closeEl) closeEl.textContent = '⏳ جاري نقل ' + closeDone + ' من ' + closeIds.length + ' أوردر للأرشيف...';
+      // واحد ورا التاني: السيرفر بيرفض الطلبات المتوازية هنا، فالنقل بيتم بالترتيب
+      for (const cid of closeIds) {
+        let okOne = await remoteDeleteEntry(cid);
+        if (!okOne) { await new Promise(r => setTimeout(r, 400)); okOne = await remoteDeleteEntry(cid); }
+        if (!okOne) closeFail++;
+        closeDone++;
+        if (closeEl && (closeDone % 5 === 0 || closeDone === closeIds.length)) {
+          closeEl.textContent = '⏳ جاري نقل ' + closeDone + ' من ' + closeIds.length + ' أوردر للأرشيف...';
+        }
       }
       if (closeFail === 0) {
         entries = entries.filter(e => !(e.orderDate || '').startsWith(month));
