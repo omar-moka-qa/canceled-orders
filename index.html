@@ -716,6 +716,7 @@
     <span id="topSessionName"></span>
     <button class="btn btn-secondary" style="padding:6px 14px;font-size:13px;width:auto;" onclick="logoutClick()">🚪 خروج</button>
   </div>
+  <div id="dataWarn" style="display:none;background:#4A2A22;border:1px solid #8A4B3A;color:#F3D9CF;border-radius:10px;padding:10px 14px;margin-bottom:14px;font-size:14px;text-align:center;">⚠️ مش قادر أوصل لبيانات السيرفر دلوقتي — اللي ظاهر تحت مش بيانات جديدة وممكن يكون ناقص. دوس «🔄 تحديث البيانات».</div>
   <div id="coModal" class="hidden" style="position:fixed;inset:0;background:rgba(0,0,0,.65);z-index:9999;display:none;align-items:center;justify-content:center;padding:14px;">
     <div style="background:#2a211c;border:1px solid #6b4a36;border-radius:16px;padding:18px;max-width:560px;width:100%;max-height:92vh;overflow:auto;color:#f3e9e0;" id="coModalBody"></div>
   </div>
@@ -897,7 +898,7 @@
   <div class="card">
     <h2>🗄️ الأرشيف الشهري (شيت مرجعي)</h2>
     <div class="archive-controls">
-      <select id="archiveSelect" onchange="renderArchiveSheet()"><option value="">اختر شهر مقفول...</option><option value="2026-08">2026-08 (1 أوردر)</option></select>
+      <select id="archiveSelect" onchange="renderArchiveSheet()"><option value="">اختر شهر مقفول...</option></select>
       <button class="btn btn-secondary" id="allOrdersTabBtn" onclick="toggleAllOrders()">📊 كل الأوردرات</button>
     </div>
     <div id="archiveContent"></div>
@@ -1682,6 +1683,8 @@
 
     const CO_API = SUPABASE_URL + '/functions/v1/co-api';
     let CRED = null, LASTVER = null;
+    // true لما آخر تحميل من السيرفر يفشل — عشان الصفحة متوريش جدول فاضي كأنه مفيش بيانات
+    let LOAD_ERR = false;
     async function coCall(body) {
       try {
         if (CRED && body.ep === undefined) body.ep = CRED.ep;
@@ -1762,16 +1765,19 @@
 
     async function remoteUpsertEntry(entry) { if (sb && entry) { try { const r = await sb.from('entries').upsert({ id: entry.id, data: entry }); return !(r && r.error); } catch (e) { return false; } } return false; }
     async function remoteDeleteEntry(id) { if (sb) { try { const r = await sb.from('entries').delete().eq('id', id); return !(r && r.error); } catch (e) { return false; } } return false; }
-    async function remoteUpsertArchive(a) { if (sb && a) { try { await sb.from('archive').upsert({ month: a.month, closed_at: a.closedAt, entries: a.entries }); } catch (e) {} } }
-    async function remoteUpsertEmployee(emp) { if (sb && emp) { try { await sb.from('employees').upsert({ username: emp.username, pass_hash: emp.password, role: emp.role }); } catch (e) {} } }
+    async function remoteUpsertArchive(a) {
+      if (!sb || !a) return false;
+      try { const r = await sb.from('archive').upsert({ month: a.month, closed_at: a.closedAt, entries: a.entries }); return !(r && r.error); } catch (e) { return false; }
+    }
+    async function remoteUpsertEmployee(emp) { if (!sb || !emp) return false; try { const r = await sb.from('employees').upsert({ username: emp.username, pass_hash: emp.password, role: emp.role }); return !(r && r.error); } catch (e) { return false; } }
     async function logAudit(action, orderId, details) {
       if (!sb) return;
       try { await sb.from('audit').insert({ username: session ? session.username : '', action: action || '', order_id: orderId || '', details: details || '' }); } catch (e) {}
     }
-    async function remoteDeleteEmployee(username) { if (sb) { try { await sb.from('employees').delete().eq('username', username); } catch (e) {} } }
-    async function remoteInsertClaim(c) { if (sb && c) { try { await sb.from('claims').upsert({ id: c.id, order_id: c.orderId, username: c.username, claimed_at: c.claimedAt }); } catch (e) {} } }
-    async function remoteDeleteClaim(id) { if (sb) { try { await sb.from('claims').delete().eq('id', id); } catch (e) {} } }
-    async function remoteUpdateClaimOwner(id, username) { if (sb) { try { await sb.from('claims').update({ username }).eq('id', id); } catch (e) {} } }
+    async function remoteDeleteEmployee(username) { if (!sb) return false; try { const r = await sb.from('employees').delete().eq('username', username); return !(r && r.error); } catch (e) { return false; } }
+    async function remoteInsertClaim(c) { if (!sb || !c) return false; try { const r = await sb.from('claims').upsert({ id: c.id, order_id: c.orderId, username: c.username, claimed_at: c.claimedAt }); return !(r && r.error); } catch (e) { return false; } }
+    async function remoteDeleteClaim(id) { if (!sb) return false; try { const r = await sb.from('claims').delete().eq('id', id); return !(r && r.error); } catch (e) { return false; } }
+    async function remoteUpdateClaimOwner(id, username) { if (!sb) return false; try { const r = await sb.from('claims').update({ username }).eq('id', id); return !(r && r.error); } catch (e) { return false; } }
 
 
     let entries = [];
@@ -1869,6 +1875,7 @@
 
     async function loadEntries() {
       const remote = await remoteLoadAll();
+      LOAD_ERR = !remote;
       if (remote) {
         entries = remote.entries;
         archive = remote.archive;
@@ -1935,7 +1942,8 @@
 
     async function refreshRemote() {
       const remote = await remoteLoadAll();
-      if (!remote) return false;
+      if (!remote) { LOAD_ERR = true; syncDataWarn(); return false; }
+      LOAD_ERR = false; syncDataWarn();
       entries = remote.entries;
       archive = remote.archive;
       employees = remote.employees;
@@ -2200,20 +2208,24 @@
         : `هيتقفل شهر ${month}: ${monthEntries.length} أوردر هيتنقلوا للأرشيف ومش هيبقوا في الجدول الشغال، وهتنتقل تلقائي للشهر اللي بعده. تكمل؟`;
       if (!confirm(closeMsg)) return;
 
-      if (existingIdx !== -1) {
-        // لو الشهر متقفل قبل كده: نضم اللي في الأرشيف مع اللي في الجدول بدل ما نستبدل (مفيش أوردر يضيع)
-        const prevRec = archive[existingIdx];
-        const byId = {};
-        (prevRec.entries || []).forEach(x => { if (x && x.id) byId[x.id] = x; });
-        monthEntries.forEach(x => { if (x && x.id) byId[x.id] = x; });
-        archive[existingIdx] = { month, closedAt: prevRec.closedAt || new Date().toISOString(), entries: Object.keys(byId).map(k => byId[k]) };
-      } else {
-        archive.push({ month, closedAt: new Date().toISOString(), entries: monthEntries });
-      }
+      // دمج مع الأرشيف المتحفظ لنفس الشهر (لو النقل اتقطع قبل كده) — مفيش أوردر بيضيع
+      const prevArchObj = existingIdx !== -1 ? archive[existingIdx] : null;
+      const mergeSeen = {}, mergedEntries = [];
+      ((prevArchObj && prevArchObj.entries) || []).forEach(x => { if (x && x.id && !mergeSeen[x.id]) { mergeSeen[x.id] = 1; mergedEntries.push(x); } });
+      monthEntries.forEach(x => { if (x && x.id && !mergeSeen[x.id]) { mergeSeen[x.id] = 1; mergedEntries.push(x); } });
+      const newArch = { month, closedAt: (prevArchObj && prevArchObj.closedAt) || new Date().toISOString(), entries: mergedEntries };
+      if (existingIdx !== -1) archive[existingIdx] = newArch; else archive.push(newArch);
 
-      await persistArchive();
-      const closedMonth = archive.find(a => a.month === month);
-      if (closedMonth) await remoteUpsertArchive(closedMonth);
+      // الأرشيف لازم يتحفظ على السيرفر الأول — لو فشل مفيش أي أوردر بيتشال من الجدول الشغال
+      showCloseStatus('⏳ جاري حفظ الأرشيف على السيرفر...');
+      const archOk = await remoteUpsertArchive(newArch);
+      if (!archOk) {
+        if (prevArchObj) archive[existingIdx] = prevArchObj;
+        else archive = archive.filter(a => a.month !== month);
+        renderArchiveDropdown();
+        showCloseStatus('❌ الأرشيف ماتحفظش على السيرفر — مفيش أي أوردر اتشال من الجدول. جرّب تاني');
+        return;
+      }
 
       // نقل مش نسخ: بعد ما الشهر اتأرشف، أوردراته تتشال من الجدول الشغال
       // كده مفيش أوردر يتحسب مرتين، والجدول الشغال فيه الشهر الشغال بس
@@ -2573,13 +2585,17 @@
       const norm = v => String(v || '').trim().toLowerCase();
       const editingEntry = editingId ? entries.find(e => e.id === editingId) : null;
       if (!editingEntry || norm(editingEntry.orderId) !== norm(orderId)) {
-        const ck = await coChk(orderId, editingId);
-        if (ck && ck.dup) {
-          const by = ck.dup.by ? ' — سجّله: ' + ck.dup.by : '';
-          showStatus(dupMsg(orderId, ck.dup));
-          return;
+        let ck = await coChk(orderId, editingId);
+        if (!ck) ck = await coChk(orderId, editingId); // محاولة تانية قبل ما نقول مش قادرين نتأكد
+        if (!ck) {
+          if (!confirm('⚠️ مش قادر أتأكد إن رقم الأوردر ' + orderId + ' مش متسجل قبل كده (السيرفر مش راد). تحفظ برغم كده؟')) return;
+        } else {
+          if (ck.dup) {
+            showStatus(dupMsg(orderId, ck.dup));
+            return;
+          }
+          if (ck.similar && !confirm('⚠️ رقم الأوردر ' + orderId + ' قريب جدًا من رقم أوردر متسجل قبل كده (غلطة كتابة؟). اتأكد من الرقم. تكمّل الحفظ؟')) return;
         }
-        if (ck && ck.similar && !confirm('⚠️ رقم الأوردر ' + orderId + ' قريب جدًا من رقم أوردر متسجل قبل كده (غلطة كتابة؟). اتأكد من الرقم. تكمّل الحفظ؟')) return;
       }
 
       if (editingId) {
@@ -2766,6 +2782,9 @@
       tbody.innerHTML = '';
 
       if (rows.length === 0) {
+        emptyMsg.textContent = LOAD_ERR
+          ? '⚠️ البيانات مش محمّلة من السيرفر — ده مش معناها إن مفيش أوردرات. دوس «🔄 تحديث البيانات».'
+          : 'لا توجد أوردرات مسجلة لهذا الفلتر';
         emptyMsg.classList.remove('hidden');
         return;
       }
@@ -2876,9 +2895,17 @@
     }
 
     function renderAll() {
+      syncDataWarn();
       renderTable();
       renderLoaded();
       renderChart();
+    }
+
+    // بانر واضح فوق الصفحة لما البيانات متكونش جاية من السيرفر
+    function syncDataWarn() {
+      const el = document.getElementById('dataWarn');
+      if (!el) return;
+      el.style.display = (LOAD_ERR && session) ? '' : 'none';
     }
 
     // ===================== التابات =====================
@@ -2908,8 +2935,8 @@
     let dashChartInst = null;
     function dashData() {
       const mEl = document.getElementById('dashMonth');
-      const month = (mEl && mEl.value) ? mEl.value : currentMonthStr();
-      const rows = getAllOrdersCombined().filter(e => (e.orderDate || '').startsWith(month));
+      const month = mEl ? mEl.value : currentMonthStr();
+      const rows = getAllOrdersCombined().filter(e => !month || (e.orderDate || '').startsWith(month));
       const M = {};
       rows.forEach(e => {
         const a = e.createdBy || 'بدون أيجنت';
@@ -2924,7 +2951,9 @@
     async function renderAgentStatus() {
       const box = document.getElementById('agentStatusWrap'); if (!box || !isAdminSession()) return;
       box.innerHTML = '<div class="empty-msg">⏳ جاري التحميل...</div>';
-      const today = todayStr(), start = new Date(); start.setHours(0, 0, 0, 0);
+      const today = todayStr();
+      // شباك 16 ساعة مش من نص الليل — الشيفت الليلي بيعدي نص الليل والأيجنت بيفضل متصل
+      const start = new Date(Date.now() - 16 * 3600 * 1000);
       let ev = []; try { if (sb) { const r = await sb.from('audit').select('ts,username,action').order('id', { ascending: false }).limit(1000); ev = (r && r.data) || []; } } catch (e) {}
       const hm = t => { const d = new Date(t); return (!t || isNaN(d)) ? '—' : String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
       const all = getAllOrdersCombined();
@@ -2932,7 +2961,7 @@
         const n = e.username, mine = ev.filter(a => a.username === n && new Date(a.ts) >= start);
         const ins = mine.filter(a => a.action === '🔑 دخول').map(a => new Date(a.ts).getTime()), outs = mine.filter(a => a.action === '🚪 نهاية شيفت').map(a => new Date(a.ts).getTime());
         const fi = ins.length ? Math.min(...ins) : null, li = ins.length ? Math.max(...ins) : null, lo = outs.length ? Math.max(...outs) : null;
-        const os = all.filter(x => x.createdBy === n && x.orderDate === today);
+        const os = all.filter(x => x.createdBy === n && x.createdAt && coDateStr(new Date(x.createdAt)) === today);
         const last = os.map(x => x.createdAt).filter(Boolean).sort().pop();
         return { n, fi, online: li !== null && (lo === null || li > lo), lo, cnt: os.length, last };
       }).sort((a, b) => (a.cnt > 0) - (b.cnt > 0) || a.n.localeCompare(b.n, 'ar'));
@@ -3674,7 +3703,8 @@
     async function refreshAll() {
       const el = document.getElementById('refreshStatus');
       el.textContent = '⏳ جاري التحديث...';
-      await refreshRemote();
+      const refreshed = await refreshRemote();
+      if (!refreshed) { el.textContent = '❌ التحديث متمش — السيرفر مش راد، جرّب تاني'; renderAll(); return; }
       renderArchiveDropdown();
       renderAll();
       const activeCoupons = !document.getElementById('pageCoupons').classList.contains('hidden');
@@ -3751,13 +3781,16 @@
       }
 
       if (loginMode === 'admin') {
-        await refreshRemote();
+        const loadedAdm = await refreshRemote();
+        if (!loadedAdm) { showLoginStatus('❌ مش قادر أوصل للسيرفر — جرّب تاني بعد لحظة'); return; }
         const isMain = ADMIN_USER && user === ADMIN_USER && passHash === ADMIN_PASS_HASH;
-        let adm = isMain;
+        let adm = isMain, serverErr = false, roleSeen = '';
         if (!adm && sb) {
           const v = await sb.rpc('verify_employee', { p_username: user, p_pass_hash: passHash });
-          adm = !!(v && !v.error && v.data === 'admin');
+          if (v && v.error) serverErr = true;
+          else { roleSeen = (v && v.data) || ''; adm = roleSeen === 'admin'; }
         }
+        if (serverErr) { CRED = null; showLoginStatus('❌ السيرفر مش راد دلوقتي — جرّب تاني بعد لحظة'); return; }
         if (!adm) adm = !!employees.find(e => e.role === 'admin' && e.username === user && (e.password === passHash || e.password === pass));
         if (isMain || adm) {
           session = { type: 'admin', username: user, loginAt: new Date().toISOString() };
@@ -3768,21 +3801,26 @@
           renderCouponsPage();
           switchTab('orders');
         } else {
-          showLoginStatus('❌ يوزر أو باسورد الأدمن غلط');
+          CRED = null;
+          showLoginStatus(roleSeen && roleSeen !== 'admin' ? '❌ الحساب ده مش أدمن — سجّل من تاب الأيجنت' : '❌ يوزر أو باسورد الأدمن غلط');
         }
         return;
       }
 
       // employee login — refresh employees list first in case another device added one
-      await refreshRemote();
-      let emp = null;
+      const loadedEmp = await refreshRemote();
+      if (!loadedEmp) { showLoginStatus('❌ مش قادر أوصل للسيرفر — جرّب تاني بعد لحظة'); return; }
+      let emp = null, empServerErr = false, empRole = '';
       if (sb) {
         const v = await sb.rpc('verify_employee', { p_username: user, p_pass_hash: passHash });
-        if (v && !v.error && v.data && v.data !== 'admin') emp = { username: user, role: v.data };
+        if (v && v.error) empServerErr = true;
+        else { empRole = (v && v.data) || ''; if (empRole && empRole !== 'admin') emp = { username: user, role: empRole }; }
       }
+      if (empServerErr) { CRED = null; showLoginStatus('❌ السيرفر مش راد دلوقتي — جرّب تاني بعد لحظة'); return; }
       if (!emp) emp = employees.find(e => e.role !== 'admin' && e.username === user && (e.password === passHash || e.password === pass));
       if (!emp) {
-        showLoginStatus('❌ يوزر أو باسورد غلط');
+        CRED = null;
+        showLoginStatus(empRole === 'admin' ? '❌ الحساب ده أدمن — سجّل من تاب الأدمن' : '❌ يوزر أو باسورد غلط');
         return;
       }
       session = { type: 'employee', username: user, loginAt: new Date().toISOString() };
@@ -4012,11 +4050,13 @@
         return;
       }
       const role = document.getElementById('newEmpRole').value === 'admin' ? 'admin' : 'employee';
-      employees.push({ username: user, password: await sha256(pass), role });
-      const res = await persistEmployees();
-      if (res) await remoteUpsertEmployee(employees.find(e => e.username === user));
+      const newEmp = { username: user, password: await sha256(pass), role };
+      employees.push(newEmp);
+      const res = await remoteUpsertEmployee(newEmp);
       if (!res) {
-        showEmpAddStatus('⚠️ حصلت مشكلة في الحفظ، حاول تاني');
+        employees = employees.filter(e => e.username !== user);
+        showEmpAddStatus('❌ الحساب ماتحفظش على السيرفر — جرّب تاني');
+        renderEmployeesList();
         return;
       }
       document.getElementById('newEmpUser').value = '';
@@ -4048,14 +4088,13 @@
       }
       const oldPass = emp.password;
       emp.password = await sha256(newPass);
-      const ok = await persistEmployees();
-      if (ok) await remoteUpsertEmployee(emp);
-      if (ok) logAudit('🔑 تغيير باسورد حساب', username, '');
+      const ok = await remoteUpsertEmployee(emp);
       if (!ok) {
         emp.password = oldPass;
-        alert('⚠️ حصلت مشكلة في الحفظ، حاول تاني');
+        alert('❌ الباسورد ماتغيرش على السيرفر — جرّب تاني');
         return;
       }
+      logAudit('🔑 تغيير باسورد حساب', username, '');
       alert(`✅ تم تغيير باسورد "${username}"`);
     }
 
@@ -4067,9 +4106,15 @@
       }
       if (!confirm(`متأكد إنك عايز تمسح الموظف "${username}"؟`)) return;
       await refreshRemote();
+      const removedEmp = employees.find(e => e.username === username);
       employees = employees.filter(e => e.username !== username);
-      await persistEmployees();
-      await remoteDeleteEmployee(username);
+      const delOk = await remoteDeleteEmployee(username);
+      if (!delOk) {
+        if (removedEmp) employees.push(removedEmp);
+        alert('❌ الحساب مامسحش من السيرفر — جرّب تاني');
+        renderEmployeesList();
+        return;
+      }
       logAudit('🗑️ حذف حساب', username, '');
       renderEmployeesList();
     }
@@ -4121,17 +4166,17 @@
         return;
       }
 
-      claims.push({
+      const newClaim = {
         id: 'c_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
         orderId,
         username: session.username,
         claimedAt: new Date().toISOString()
-      });
-      const res = await persistClaims();
-      if (res) await remoteInsertClaim(claims.find(c => c.orderId === orderId));
+      };
+      claims.push(newClaim);
+      const res = await remoteInsertClaim(newClaim);
       if (!res) {
-        claims = claims.filter(c => c.orderId !== orderId || c.username !== session.username);
-        showClaimResult('⚠️ حصلت مشكلة في الحفظ، حاول تاني', false);
+        claims = claims.filter(c => c.id !== newClaim.id);
+        showClaimResult('❌ الكوبون ماتسجلش على السيرفر — جرّب تاني', false);
         return;
       }
 
@@ -4162,9 +4207,15 @@
     async function deleteClaim(id) {
       if (!confirm('متأكد إنك عايز تمسح الكوبون ده؟')) return;
       await refreshRemote();
+      const removedClaim = claims.find(c => c.id === id);
       claims = claims.filter(c => c.id !== id);
-      await persistClaims();
-      await remoteDeleteClaim(id);
+      const dOk = await remoteDeleteClaim(id);
+      if (!dOk) {
+        if (removedClaim) claims.push(removedClaim);
+        alert('❌ الكوبون مامسحش من السيرفر — جرّب تاني');
+      } else {
+        logAudit('🗑️ حذف كوبون', removedClaim ? removedClaim.orderId : '', removedClaim ? removedClaim.username : '');
+      }
       renderClaimsTable();
     }
 
@@ -4192,11 +4243,10 @@
       }
       const oldUser = claim.username;
       claim.username = newUser;
-      const ok = await persistClaims();
-      if (ok) await remoteUpdateClaimOwner(id, newUser);
+      const ok = await remoteUpdateClaimOwner(id, newUser);
       if (!ok) {
         claim.username = oldUser;
-        alert('⚠️ حصلت مشكلة في الحفظ، حاول تاني');
+        alert('❌ التغيير ماتحفظش على السيرفر — جرّب تاني');
       }
       renderClaimsTable();
     }
@@ -4274,7 +4324,7 @@
     }, 5000);
 
     // تحديث الصفحة تلقائي لو نزلت نسخة جديدة (من غير ما يضيع اللي بيتكتب)
-    const BUILD = '2026-12-02-reports16';
+    const BUILD = '2026-12-17-audit1';
     async function chkUpd() {
       try {
         if (document.querySelector('dialog[open]')) return;
@@ -4295,7 +4345,9 @@
         const s = JSON.parse(sessionStorage.getItem('co_s2') || 'null');
         if (!s) return;
         const v = await sb.rpc('verify_employee', { p_username: s.u, p_pass_hash: s.h });
-        if (!v || v.error || !v.data) { sessionStorage.removeItem('co_s2'); return; }
+        // لو السيرفر مش راد منمسحش الجلسة المحفوظة — المشكلة مؤقتة مش باسورد غلط
+        if (v && v.error) { showLoginStatus('⚠️ السيرفر مش راد — سجّل دخول تاني لما يرجع'); return; }
+        if (!v || !v.data) { sessionStorage.removeItem('co_s2'); return; }
         if (CRED && s.ep !== undefined && s.ep !== CRED.ep) { CRED = null; sessionStorage.removeItem('co_s2'); return; }
         session = { type: v.data === 'admin' ? 'admin' : 'employee', username: s.u, loginAt: s.lat || null };
         await refreshRemote();
