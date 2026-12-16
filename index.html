@@ -2324,6 +2324,9 @@
           ${totalsHtml}
         </div>
       `;
+      // صفوف الشهر المقفول كانت بتتحسب ومش بتتعرض — بنعرضها في جدول الأرشيف
+      const archBody = content.querySelector('tbody');
+      if (archBody) archBody.innerHTML = rowsHtml;
     }
 
     function getAllOrdersCombined() {
