@@ -2564,7 +2564,15 @@
       document.getElementById('cancelEditBtn').classList.add('hidden');
     }
 
+    // حارس ضد الضغط مرتين: الضغطة التانية كانت بتعدي فحص التكرار قبل ما الأولى تتحفظ
+    let SAVING = false;
     async function saveEntry() {
+      if (SAVING) { showStatus('⏳ الأوردر بيتحفظ، استنى لحظة'); return; }
+      SAVING = true;
+      try { await saveEntryInner(); } finally { SAVING = false; }
+    }
+
+    async function saveEntryInner() {
       const orderId = document.getElementById('orderId').value.trim();
       const branch = document.getElementById('branch').value;
       const customerName = document.getElementById('customerName').value.trim();
@@ -2595,6 +2603,12 @@
             return;
           }
           if (ck.similar && !confirm('⚠️ رقم الأوردر ' + orderId + ' قريب جدًا من رقم أوردر متسجل قبل كده (غلطة كتابة؟). اتأكد من الرقم. تكمّل الحفظ؟')) return;
+        }
+        // فحص محلي كمان: نفس الرقم متسجل في الجدول الشغال — يمنع التسجيل المتكرر بنفس الرقم
+        const localDup = entries.find(x => x.id !== editingId && norm(x.orderId) === norm(orderId));
+        if (localDup) {
+          showStatus('⛔ الأوردر ' + orderId + ' متسجل قبل كده (' + (localDup.createdBy || '—') + ') — مش هينفع يتسجل تاني');
+          return;
         }
       }
 
