@@ -4004,9 +4004,11 @@
     async function shiftEnd() {
       const s = session;
       if (!s || !s.username || !CRED) return false;
+      // بناخد نسخة من بيانات الدخول قبل أي انتظار — ممكن الجلسة تتمسح في النص (401 مثلاً)
+      const cred = { u: CRED.u, h: CRED.h, ep: CRED.ep };
       const item = { username: s.username, action: '🚪 نهاية شيفت', order_id: window.__shiftDay || todayStr(), ts: new Date().toISOString() };
-      if (await coAuditSend(item, 3, null)) return true;
-      CO_QUEUE_CRED = { u: CRED.u, h: CRED.h, ep: CRED.ep };
+      if (await coAuditSend(item, 3, cred)) return true;
+      CO_QUEUE_CRED = cred;
       coQueueAdd(item);
       coQueueFlushLoop();
       return false;
@@ -4406,7 +4408,7 @@
     }, 5000);
 
     // تحديث الصفحة تلقائي لو نزلت نسخة جديدة (من غير ما يضيع اللي بيتكتب)
-    const BUILD = '2026-12-30-shiftend1';
+    const BUILD = '2026-12-30-shiftend2';
     async function chkUpd() {
       try {
         if (document.querySelector('dialog[open]')) return;
