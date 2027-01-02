@@ -1783,6 +1783,11 @@
     let entries = [];
     let archive = []; // [{ month: 'YYYY-MM', closedAt: iso, entries: [...] }]
     let editingId = null;
+
+    // آخر تاريخ اتسجل في الجلسة الحالية — عشان الفورم ميرجعش لتاريخ اليوم الجديد
+    // لما الأيجنت يسجل أوردرات بعد نص الليل وهو لسه في نفس الشيفت
+    let lastOrderDate = '';
+    function shiftDayStr() { return lastOrderDate || todayStr(); }
     let chartInstance = null;
 
     let employees = []; // [{ username, password }]
@@ -1908,7 +1913,7 @@
 
       updateCloseMonthAccess();
       document.getElementById('monthFilter').value = currentMonthStr();
-      document.getElementById('orderDate').value = todayStr();
+      document.getElementById('orderDate').value = shiftDayStr();
       // التقرير الشهري واليومي ولوحة الأيجنتات يبدأوا دايماً على الشهر/اليوم الشغال
       const _repDayEl = document.getElementById('repDay'), _repMonEl = document.getElementById('repMonth');
       if (_repDayEl) _repDayEl.value = todayStr();
@@ -2552,7 +2557,7 @@
       document.getElementById('branch').value = '';
       document.getElementById('customerName').value = '';
       document.getElementById('customerPhone').value = '';
-      document.getElementById('orderDate').value = todayStr();
+      document.getElementById('orderDate').value = shiftDayStr();
       document.getElementById('cancelTime').value = '';
       document.getElementById('cancelReason').value = '';
       document.getElementById('cancelNote').value = '';
@@ -2651,6 +2656,7 @@
       }
       await persist();
       logAudit(editingId ? '✏️ تعديل أوردر' : '➕ إضافة أوردر', savedEntry.orderId, (savedEntry.branch || '') + ' — ' + (savedEntry.customerName || ''));
+      if (savedEntry && savedEntry.orderDate) lastOrderDate = savedEntry.orderDate;
       showStatus('✅ اتحفظ على السيرفر بنجاح');
       toast('✅ اتحفظ الأوردر على السيرفر');
       resetForm();
